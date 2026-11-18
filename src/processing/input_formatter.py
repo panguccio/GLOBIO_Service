@@ -54,7 +54,6 @@ class WmoDataset(torch.utils.data.Dataset):
                     print(f"  - {key:<18} -> Valore: {value}")
 
 
-# --- TIME ---
 def format_time(data: xr.Dataset):
     try:
         date = pd.Timestamp(data['TIME'].values)
@@ -75,14 +74,12 @@ def format_time(data: xr.Dataset):
 
     return year, day
 
-# --- SPACE ---
 def format_space(data: xr.Dataset):
     lat = float(data['LATITUDE'].values.squeeze())
     lon = float(data['LONGITUDE'].values.squeeze())
     x, y, z = encode_space(lat, lon)
     return torch.stack([x, y, z])
 
-# --- ATTRIBUTES ---
 def format_attributes(data_file: str, attributes: list, data: xr.Dataset, sample_dict: dict):
     label = 1
 
@@ -99,8 +96,7 @@ def format_attributes(data_file: str, attributes: list, data: xr.Dataset, sample
         sample_dict["label"] = label
 
 
-# --- UTILS ---
-# WARNING: these methods need to be updated with more checks
+# these methods need to be updated with more checks
 
 def encode_space(lat, lon):
         lat_rad = math.radians(lat)
