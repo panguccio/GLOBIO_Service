@@ -11,13 +11,6 @@ REGION = [-5, 5, 36, 40, 0, 500, "2020-07-01", "2020-07-10"]
 BOX = [-5, 5, 36, 40, "2020-07-01", "2020-07-10"]
 
 
-@pytest.fixture(scope="module")
-def loader(tmp_path_factory):
-    # scope="module": l'indice è lento da caricare, lo creiamo una volta sola
-    cache = tmp_path_factory.mktemp("argopy-cache")
-    return ArgopyLoader(cache_dir=str(cache))
-
-
 def test_index_loaded(loader):
     assert loader.idx is not None
 
@@ -39,12 +32,13 @@ def test_fetch_profiles_small_region(loader):
 
 
 def test_fetch_profile_single(loader):
-    # prendo un profilo reale dall'indice invece di fissare un WMO a mano
     df = loader.get_index_box(BOX)
     wmo, cyc = int(df.iloc[0]["wmo"]), int(df.iloc[0]["cyc"])
     ds = loader.fetch_profile(wmo, cyc)
-    assert ds.sizes["N_POINTS"] > 0
-    assert set(np.unique(ds["PLATFORM_NUMBER"].values.astype(int))) == {wmo}
+    assert ds.sizes["N_PROF"] == 1
+    assert ds.sizes["N_LEVELS"] > 0
+    assert int(ds["PLATFORM_NUMBER"].values.item()) == wmo
+    assert int(ds["CYCLE_NUMBER"].values.item()) == cyc
 
 
 def test_backends_give_same_profiles(loader):

@@ -109,7 +109,7 @@ def test_fetch_profile(mocks):
     out = ArgopyLoader().fetch_profile(6902746, 12)
     mocks["fetcher"].profile.assert_called_once_with(6902746, 12)
     mocks["fetcher"].load.assert_called_once()
-    assert out is mocks["fetcher"].data
+    assert out is mocks["fetcher"].data.argo.point2profile.return_value
 
 
 # ---------- get_index_box ----------

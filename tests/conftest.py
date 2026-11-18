@@ -20,3 +20,8 @@ def mocks(monkeypatch):
     monkeypatch.setattr(argo_loader.argopy, "clear_cache", MagicMock())
     monkeypatch.setattr(argo_loader.argopy, "set_options", MagicMock())
     return dict(idx=idx, index_cls=index_cls, fetcher=fetcher, fetcher_cls=fetcher_cls)
+
+@pytest.fixture(scope="session")
+def loader(tmp_path_factory):
+    # cache temporanea: non sporca data/argopy-cache
+    return argo_loader.ArgopyLoader(cache_dir=str(tmp_path_factory.mktemp("argopy-cache")))
