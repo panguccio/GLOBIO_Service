@@ -16,6 +16,7 @@ class Config:
     mode: str = "standard"
     backend: Backend = Backend.PYARROW
     cache: bool = True
+    parallel: bool = True
 
 class BaseArgoLoader(ABC):
     """Common interface for all Argo loaders"""
@@ -39,8 +40,11 @@ class ArgopyLoader(BaseArgoLoader):
     def __init__(self, config: Config | None = None, cache_dir: str = "data/argopy-cache", clear_cache: bool = False):
         super().__init__(config)
         self._argopy_config(cache_dir, clear_cache)
-        self.idx = ArgoIndex(index_file=self.INDEX_FILE)
-        self.idx.load()
+        try:
+            self.idx = ArgoIndex(index_file=self.INDEX_FILE)
+            self.idx.load()
+        except ValueError as err:
+            self.idx = None
 
     @staticmethod
     def _argopy_config(cache_dir, clear_cache):
@@ -56,8 +60,8 @@ class ArgopyLoader(BaseArgoLoader):
             valid = ", ".join(b.value for b in Backend)
             raise NotImplementedError(f"Backend {cfg.backend} not implemented. Did you mean {valid}?") from None
 
-        kwargs = dict(mode=cfg.mode, params=list(cfg.params), cache=cfg.cache, ds=self.DATASET, parallel=True)
-        if backend == Backend.PYARROW:
+        kwargs = dict(mode=cfg.mode, params=list(cfg.params), cache=cfg.cache, parallel=cfg.parallel, ds=self.DATASET)
+        if backend == Backend.PYARROW and self.idx is not None:
             kwargs["indexfs"] = self.idx
         return DataFetcher(**kwargs)
 
@@ -76,7 +80,7 @@ class ArgopyLoader(BaseArgoLoader):
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).profile(wmo, cycle)
         fetcher.load()
-        return fetcher.data
+        return fetcher.data.argo.point2profile()
 
 
 
