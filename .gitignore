@@ -3,3 +3,4 @@
 /src/main.ipynb
 /test/
 /src/models/weights/*
+/src/models/dataset/
