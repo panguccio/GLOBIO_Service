@@ -1,24 +1,36 @@
 import gsw
 import xarray as xr
+from datetime import datetime, timezone
 
-def convert_mmol(data):
-    # method to convert doxy and nitrate from micromole/Kg to mmol/m3
+
+def convert_mmol(data: xr.Dataset) -> xr.Dataset:
+    """Convert DOXY and NITRATE from µmol/kg to mmol/m3."""
     ds = data.copy()
 
-    # aligns all variables with the same dimensions
     psal, pres, lon, lat, temp = xr.broadcast(
-        ds['PSAL'], ds['PRES'], ds['LONGITUDE'], ds['LATITUDE'], ds['TEMP']
+        ds["PSAL"], ds["PRES"], ds["LONGITUDE"], ds["LATITUDE"], ds["TEMP"]
     )
 
     sa = gsw.SA_from_SP(psal.values, pres.values, lon.values, lat.values)
     ct = gsw.CT_from_t(sa, temp.values, pres.values)
-    density = gsw.rho(sa, ct, pres.values)
+    rho = gsw.rho(sa, ct, pres.values)
 
-    ds['DOXY'] = ds['DOXY'] * density / 1000
+    # density come DataArray, così l'allineamento avviene per nome
+    density = xr.DataArray(rho, dims=psal.dims, coords=psal.coords)
 
-    try:
-        ds['NITRATE'] = ds['NITRATE'] * density / 1000
-    except KeyError:
-        pass
+    converted = []
+    for var in ("DOXY", "NITRATE"):
+        if var not in ds:
+            continue
+        old_attrs = dict(ds[var].attrs)
+        ds[var] = ds[var] * density / 1000      # µmol/kg * kg/m3 / 1000 = mmol/m3
+        ds[var].attrs = old_attrs
+        ds[var].attrs["units"] = "mmol/m3"
+        converted.append(var)
+
+    # history globale
+    entry = f"{', '.join(converted)} converted from umol/kg to mmol/m3"
+    old = ds.attrs.get("Processing_history")
+    ds.attrs["Processing_history"] = f"{old}; {entry}" if old else entry
 
     return ds
