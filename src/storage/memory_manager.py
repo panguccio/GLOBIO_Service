@@ -87,6 +87,19 @@ class MemoryManager:
             profile.to_netcdf(path=file_path, format="NETCDF4")
             logger.info(f"{file_path} SAVED.")
 
+    def save_profile(self, profile: xr.Dataset, replace: bool = True):
+        """Saves a profile in memory in the correct format."""
+        if profile is None:
+            return
+
+        file_path = self._get_path_from_profile(profile)
+        if file_path.is_file() and not replace:
+            logger.info(f"{file_path} SKIPPED: already in memory.")
+
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        profile.to_netcdf(path=file_path, format="NETCDF4")
+        logger.info(f"{file_path} SAVED.")
+
     def get_profiles_paths(self) -> list[Path]:
         """Scans the base dir and returns the set of paths."""
         return sorted([path for path in self.base_dir.glob("*/*.nc") if _PROFILE_RE.match(path.name)])
