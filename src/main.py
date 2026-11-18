@@ -1,10 +1,10 @@
 from datetime import datetime
 from processing.input_formatter import WmoDataset
-from storage.cache_manager import MemoryManager
+from storage.memory_manager import MemoryManager
 from loaders.argo_loader import ArgopyLoader
 from processing.conversions import convert_mmol
 from processing.netcdf_formatter import convert_argo_to_standard
-from graphics.plotter import plot_similar_comparison
+from graphics.plotter import plot_profiles
 
 
 
@@ -38,10 +38,10 @@ if __name__ == "__main__":
     name_profiles_ses = {
         "STANDARD": standard_profile,
         "EXPERT": expert_profile,
-        "SUPERFLOAT": MemoryManager("data_example").load_profile("6901774_112"),
+        "SUPERFLOAT": MemoryManager("data_example").load_profile(6901774, 112),
     }
 
-    plot_similar_comparison(name_profiles=name_profiles_ses, attr="DOXY", title=f"6901774_112")
+    plot_profiles(profiles=name_profiles_ses, attr="DOXY", title=f"6901774_112")
 
 
 
