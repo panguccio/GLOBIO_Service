@@ -7,3 +7,6 @@ torch~=2.14.1
 xarray~=2026.9.0
 pandas~=3.0.6
 matplotlib~=3.11.2
+zenodo-get==3.1.0
+globio @ git+https://github.com/GLOBIO-ocean/GLOBIO@a658082#egg=GLOBIO
+pytest~=9.2.0
