@@ -16,7 +16,7 @@ class Config:
     mode: str = "standard"
     backend: Backend = Backend.PYARROW
     cache: bool = True
-    parallel: bool = True
+    parallel: bool = False
 
 class BaseArgoLoader(ABC):
     """Common interface for all Argo loaders"""
