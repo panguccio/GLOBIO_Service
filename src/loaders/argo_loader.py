@@ -3,20 +3,30 @@ from dataclasses import dataclass, replace
 from typing import Sequence
 import xarray as xr
 from argopy import ArgoIndex, DataFetcher
-from enum import Enum
 import argopy
+import requests
 
-class Backend(str, Enum):
-    PYARROW = "pyarrow"
-    PANDAS = "pandas"
+
+
+
 
 @dataclass(frozen=True)
 class Config:
     params: tuple[str, ...] = ("DOXY",)
     mode: str = "standard"
-    backend: Backend = Backend.PYARROW
+    backend: str = "pyarrow"
+    src: str = "erddap"
     cache: bool = True
     parallel: bool = False
+
+def _src_available():
+    url = "https://erddap.ifremer.fr/erddap"
+    timeout = 10
+    try:
+        return requests.get(f"{url}/info/index.json", timeout=timeout).ok
+    except requests.RequestException:
+        return False
+
 
 class BaseArgoLoader(ABC):
     """Common interface for all Argo loaders"""
@@ -48,20 +58,16 @@ class ArgopyLoader(BaseArgoLoader):
 
     @staticmethod
     def _argopy_config(cache_dir, clear_cache):
-        argopy.reset_options()
+        argopy.set_options(cachedir=cache_dir)
         if clear_cache:
             argopy.clear_cache()
-        argopy.set_options(cachedir=cache_dir)
 
     def _build_fetcher(self, cfg: Config) -> DataFetcher:
-        try:
-            backend = Backend(cfg.backend)
-        except ValueError:
-            valid = ", ".join(b.value for b in Backend)
-            raise NotImplementedError(f"Backend {cfg.backend} not implemented. Did you mean {valid}?") from None
-
-        kwargs = dict(mode=cfg.mode, params=list(cfg.params), cache=cfg.cache, parallel=cfg.parallel, ds=self.DATASET)
-        if backend == Backend.PYARROW and self.idx is not None:
+        if not _src_available():
+            raise RuntimeError("Erddap service is currently unavailable.")
+        kwargs = dict(mode=cfg.mode, params=list(cfg.params),
+                      cache=cfg.cache, parallel=cfg.parallel, ds=self.DATASET)
+        if cfg.backend == "pyarrow" and self.idx is not None:
             kwargs["indexfs"] = self.idx
         return DataFetcher(**kwargs)
 
@@ -81,7 +87,3 @@ class ArgopyLoader(BaseArgoLoader):
         fetcher = self._build_fetcher(cfg).profile(wmo, cycle)
         fetcher.load()
         return fetcher.data.argo.point2profile()
-
-
-
-
