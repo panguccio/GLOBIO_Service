@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from loaders.argo_loader import ArgopyLoader, Backend, Config
+from loaders.argo_loader import ArgopyLoader, Config
 
 pytestmark = pytest.mark.integration   # marca tutti i test del file
 
@@ -42,8 +42,8 @@ def test_fetch_profile_single(loader):
 
 
 def test_backends_give_same_profiles(loader):
-    a = loader.fetch_profiles(REGION, backend=Backend.PYARROW)
-    b = loader.fetch_profiles(REGION, backend=Backend.PANDAS)
+    a = loader.fetch_profiles(REGION, backend="pyarrow")
+    b = loader.fetch_profiles(REGION, backend="pandas")
     assert a.sizes["N_PROF"] == b.sizes["N_PROF"]
 
 
