@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -5,7 +6,7 @@ import torch
 from globio import (ProfileDataset, load_checkpoint, predict_mc,
                     pressure_levels, resolve_norm_stats, day_rad_from_date)
 
-MODELS = Path.cwd() / "models"
+MODELS = Path(__file__).parent / "models"
 
 FILES = {  # (target, dataset) -> (weights, normalization)
     ("CHLA", "CORIOLIS"): ("chla_global_profile_coriolis.pt", "CORIOLIS_CHLA.json"),
@@ -15,6 +16,16 @@ FILES = {  # (target, dataset) -> (weights, normalization)
 
 VARIABLES = ("DOXY", "TEMP", "PSAL")
 
+@dataclass
+class Prediction:
+    """Output of ProfilePredictor.predict (all arrays on the same 1-D grid)."""
+    wmo: int
+    cycle: int
+    target: str
+    grid: np.ndarray            # pressure levels [dbar]
+    mean: np.ndarray            # MC-dropout mean
+    std: np.ndarray             # MC-dropout std
+    deterministic: np.ndarray   # eval-mode pass (dropout off), from globio.predict
 
 class GlobioPredictor:
     def __init__(self, target="CHLA", dataset="CORIOLIS", device=None,
@@ -35,12 +46,15 @@ class GlobioPredictor:
             self._model, info = load_checkpoint(self.weights_path, self.target, device=self.device)
             self._stats = resolve_norm_stats(info, self.norm_path)
 
-    def predict(self, year, day_rad, lat, lon, temp, psal, doxy, n_samples=100):
+    def predict(self, wmo: int, cycle: int, year: int, day_rad: float, lat: float, lon: float, temp: list | np.ndarray, psal: list | np.ndarray, doxy: list | np.ndarray, n_samples=100):
         self._load()
         ds = ProfileDataset.from_arrays(year=year, day_rad=day_rad, lat=lat, lon=lon,
                                         temp=temp, psal=psal, doxy=doxy,
                                         variable=self.target, norm_stats=self._stats)
-        return predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
+        p = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
+
+        return Prediction(wmo=wmo, cycle=cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0], deterministic=p["deterministic"][0])
+
 
     def predict_from_profile(self, profile):
         self._load()
@@ -48,22 +62,24 @@ class GlobioPredictor:
         dataset = {}
         for variable in VARIABLES:
             try:
-                pres = np.asarray(profile["PRES"].values[0], dtype=float)
+                pres = np.asarray(profile["PRES"].values, dtype=float)
             except KeyError:
-                pres = np.asarray(profile[f"{variable}_PRES"].values[0], dtype=float)
+                pres = np.asarray(profile[f"{variable}_PRES"].values, dtype=float)
 
-            values = np.asarray(profile[variable].values[0])
+            values = np.asarray(profile[variable].values)
             values = self.discretize(values, pres)
-            values = self.moving_average(values)
+            values = self.smooth(values)
             dataset[variable] = values
 
+        wmo = profile["PLATFORM_NUMBER"].values.item()
+        cycle = profile["CYCLE_NUMBER"].values.item()
         timestamp = pd.Timestamp(profile["TIME"].values.item())
         day_rad = day_rad_from_date(timestamp)
-        year = timestamp.year
+        year = int(timestamp.year)
         lat = profile["LATITUDE"].values.item()
         lon = profile["LONGITUDE"].values.item()
 
-        return self.predict(year=year, day_rad=day_rad, lat=lat, lon=lon,
+        return self.predict(wmo=wmo, cycle=cycle, year=year, day_rad=day_rad, lat=lat, lon=lon,
                      temp=dataset["TEMP"], psal=dataset["PSAL"], doxy=dataset["DOXY"])
 
     def discretize(self, values, pres):
@@ -79,8 +95,8 @@ class GlobioPredictor:
         grid = self.grid
         if pres.max() < grid.max():
             raise ValueError(
-                f"Invalid profile: up to {pres.max():.1f} dbar, "
-                f"but must be up to {grid.max():.1f} dbar."
+                f"Invalid profile: up to {pres.max()} dbar, "
+                f"but must be up to {grid.max()} dbar."
             )
 
         mid = (grid[1:] + grid[:-1]) / 2
@@ -96,7 +112,7 @@ class GlobioPredictor:
         return out
 
     @staticmethod
-    def moving_average(values: np.ndarray, window: int = 5) -> np.ndarray:
+    def smooth(values: np.ndarray, window: int = 5) -> np.ndarray:
         """Centred moving average; the window // 2 values at each end are kept."""
         if window > len(values):
             raise ValueError("window must not exceed the profile length")
