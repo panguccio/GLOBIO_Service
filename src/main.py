@@ -1,21 +1,20 @@
 from datetime import datetime
-from processing.input_formatter import WmoDataset
 from storage.memory_manager import MemoryManager
-from loaders.argo_loader import ArgopyLoader
+from loaders.argo_loader import ArgopyLoader, Config
 from processing.conversions import convert_mmol
 from processing.netcdf_formatter import convert_argo_to_standard
-from graphics.plotter import plot_profiles
+from graphics.plotter import plot_profiles, plot_prediction
+from inference.predictor import GlobioPredictor, Prediction
 
 
 
 if __name__ == "__main__":
+
     loader = ArgopyLoader()
 
-    params = ['TEMP', 'PSAL', 'DOXY', 'CHLA', 'NITRATE', 'PRES']
-
     # load single profiles
-    standard_profile = loader.fetch_profile(wmo=6901774, cycle=112, params=params)
-    expert_profile = loader.fetch_profile(wmo=6901774, cycle=112, params=params, mode="expert")
+    standard_profile = loader.fetch_profile(wmo=6901774, cycle=112)
+    expert_profile = loader.fetch_profile(wmo=6901774, cycle=112, mode="expert")
 
     # load multiple profiles from a region and a time interval
     start_date = datetime(2020, 7, 1).strftime("%Y-%m-%d")
@@ -42,6 +41,21 @@ if __name__ == "__main__":
     }
 
     plot_profiles(profiles=name_profiles_ses, attr="DOXY", title=f"6901774_112")
+
+    # inference on single profile
+    predictor = GlobioPredictor(target="CHLA")
+    prediction = predictor.predict_from_profile(standard_profile)
+
+    # try to load actual data
+    try:
+        chla_profile = loader.fetch_profile(wmo=6901774, cycle=112, params=["CHLA"])
+        plot_prediction(prediction, chla_profile)
+    except Exception as e:
+        print(e)
+
+    plot_prediction(prediction)
+
+
 
 
 
