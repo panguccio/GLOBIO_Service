@@ -5,9 +5,7 @@ import xarray as xr
 from argopy import ArgoIndex, DataFetcher
 import argopy
 import requests
-
-
-
+from src.core.profiles import Profiles, Profile
 
 
 @dataclass(frozen=True)
@@ -37,10 +35,10 @@ class BaseArgoLoader(ABC):
         return replace(config if config is not None else self.config, **overrides)
 
     @abstractmethod
-    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides) -> xr.Dataset:
+    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides) -> Profiles:
         ...
     @abstractmethod
-    def fetch_profile(self, wmo: int, cycle: int, config: Config | None = None, **overrides) -> xr.Dataset:
+    def fetch_profile(self, wmo: int, cycle: int, config: Config | None = None, **overrides) -> Profiles:
         ...
 
 class ArgopyLoader(BaseArgoLoader):
@@ -80,10 +78,10 @@ class ArgopyLoader(BaseArgoLoader):
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).region(list(region))
         fetcher.load()
-        return fetcher.data.argo.point2profile()
+        return Profiles(fetcher.data.argo.point2profile())
 
     def fetch_profile(self, wmo, cycle, config: Config | None = None, **overrides):
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).profile(wmo, cycle)
         fetcher.load()
-        return fetcher.data.argo.point2profile()
+        return Profile(fetcher.data.argo.point2profile())
