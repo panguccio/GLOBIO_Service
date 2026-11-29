@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from globio.constants import UNITS as _TARGET_UNITS
+from src.core.profiles import Profiles
 
 _DIR = Path(__file__).parent / 'plots'
 
@@ -20,18 +21,19 @@ def unit_label(var: str) -> str:
     return re.sub(r"\b([a-zA-Z]+)(-\d+)", r"\1$^{\2}$", unit)
 
 
-def plot_profiles(profiles: dict[str, xr.Dataset | None], attr: str = "DOXY",
+def plot_profiles(profiles: dict[str, Profiles], attr: str = "DOXY",
                   title: str | None = None, show: bool = False) -> Path:
     """Overlay one profile per dataset: value on x, pressure on y (inverted).
     Returns the path of the saved figure."""
     title = title or f"{attr.lower()} profiles"
     fig, ax = plt.subplots(figsize=(6, 8))
 
-    for name, ds in profiles.items():
-        if ds is None:
+    for name, p in profiles.items():
+        if p.ds is None:
             continue
-        pres = ds[f"PRES_{attr}"] if f"PRES_{attr}" in ds else ds["PRES"]
-        ax.plot(ds[attr].values, pres.values, label=name)
+        pres =  p.pres(attr)
+        ax.plot(np.asarray(pres["PRES"].values[0]),)
+        ax.plot(p[attr].values, pres.values, label=name)
 
     ax.invert_yaxis()
     ax.set(xlabel=f"{attr} ({unit_label(attr)})", ylabel="Pressure (dbar)", title=title)
