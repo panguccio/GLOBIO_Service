@@ -1,7 +1,7 @@
-import xarray as xr
 import re
 from pathlib import Path
 import logging
+from src.core.profiles import Profiles, Profile
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +15,7 @@ class MemoryManager:
         self.base_dir = Path("data", dir_name)
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
-    def load_profiles(self) -> xr.Dataset | list[xr.Dataset] | None:
+    def load_profiles(self) -> Profiles | None:
         """Loads the profiles from memory, concatenated along N_PROF.
         Returns:
             xr.Dataset -> the combined xr.Dataset
@@ -34,19 +34,13 @@ class MemoryManager:
         datasets = [self._read_profile(path) for path in file_paths]
 
         try:
-            return xr.concat(
-                datasets,
-                dim='N_PROF',
-                data_vars='minimal',
-                coords='minimal',
-                compat='override'
-            )
+            return Profiles.from_list(datasets)
 
         except Exception as e:
-            logger.warning(f"Returned the list of datasets, instead of a single xr.Dataset.\nError during concatenation of datasets: {e}")
-            return datasets
+            logger.warning(f"\nError during concatenation of datasets: {e}")
+            return None
 
-    def load_profile(self, wmo: int, cycle: int) -> xr.Dataset | None:
+    def load_profile(self, wmo: int, cycle: int) -> Profile | None:
         """Loads a profile from a wmo+cycle couple, regardless of the mode (D/R)."""
         path = self._find_profile_path(wmo, cycle)
         if path is None:
@@ -54,7 +48,7 @@ class MemoryManager:
             return None
         return self.load_profile_from_path(path)
 
-    def load_profile_from_path(self, path: Path | str) -> xr.Dataset | None:
+    def load_profile_from_path(self, path: Path | str) -> Profile | None:
         """Loads a profile from an exact path."""
         path = Path(path)
         if not path.is_file():
@@ -66,16 +60,16 @@ class MemoryManager:
             logger.error(f"Loading profile {path} failed: {e}")
             return None
 
-    def save_profiles(self, profiles: xr.Dataset, replace: bool = True):
+    def save_profiles(self, profiles: Profiles, replace: bool = True):
         """Saves the profiles in memory in the correct format."""
         if profiles is None:
             return
 
-        n_profiles = profiles.sizes['N_PROF']
+        n_profiles = len(profiles)
         logger.info(f"Saving {n_profiles} profiles...")
 
         for i in range(n_profiles):
-            profile = profiles.isel(N_PROF=i)
+            profile = profiles[i]
 
             file_path = self._get_path_from_profile(profile)
 
@@ -87,7 +81,7 @@ class MemoryManager:
             profile.to_netcdf(path=file_path, format="NETCDF4")
             logger.info(f"{file_path} SAVED.")
 
-    def save_profile(self, profile: xr.Dataset, replace: bool = True):
+    def save_profile(self, profile: Profile, replace: bool = True):
         """Saves a profile in memory in the correct format."""
         if profile is None:
             return
@@ -97,7 +91,7 @@ class MemoryManager:
             logger.info(f"{file_path} SKIPPED: already in memory.")
 
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        profile.to_netcdf(path=file_path, format="NETCDF4")
+        profile.to_netcdf(path=file_path)
         logger.info(f"{file_path} SAVED.")
 
     def get_profiles_paths(self) -> list[Path]:
@@ -120,18 +114,17 @@ class MemoryManager:
                 return path
         return None
 
-    def _get_path_from_profile(self, profile: xr.Dataset) -> Path:
+    def _get_path_from_profile(self, profile: Profile) -> Path:
         """Returns complete path from profile."""
-        mode = str(profile['DOXY_DATA_MODE'].values.item())
-        wmo = int(profile['PLATFORM_NUMBER'].values.item())
-        cycle = int(profile['CYCLE_NUMBER'].values.item())
+        mode = str(profile.mode)
+        wmo = int(profile.wmo)
+        cycle = int(profile.cycle)
         return self._format_profile_path(mode, wmo, cycle)
 
     @staticmethod
-    def _read_profile(file_path: Path) -> xr.Dataset:
+    def _read_profile(file_path: Path) -> Profile:
         """Opens a profile."""
-        with xr.open_dataset(file_path) as ds:
-            return ds.load()
+        return Profile.from_path(file_path)
 
     @staticmethod
     def parse_profile_filename(filename: Path) -> tuple[int, int]:
