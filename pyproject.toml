@@ -1,0 +1,12 @@
+[project]
+name = "globio-twin-service"
+version = "0.1.0"
+description = "GLOBIO inference service on BGC-Argo data"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = [
+    "integration: test that require network connection (ERDDAP/argopy)",
+]
