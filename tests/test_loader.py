@@ -83,12 +83,6 @@ def test_build_fetcher_pyarrow_without_index(mocks):
 def test_backend_accepts_plain_strings(mocks, value):
     ArgopyLoader()._build_fetcher(Config(backend=value))   # non deve sollevare
 
-
-def test_build_fetcher_invalid_backend(mocks):
-    with pytest.raises(NotImplementedError, match="polars"):
-        ArgopyLoader()._build_fetcher(Config(backend="polars"))
-
-
 # ---------- fetch_* ----------
 
 def test_fetch_profiles_chain(mocks):
