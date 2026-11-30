@@ -37,7 +37,7 @@ class BaseArgoLoader(ABC):
         return replace(config if config is not None else self.config, **overrides)
 
     @abstractmethod
-    def fetch_profiles(self, region: Sequence[float], config: Config | None = None, **overrides) -> xr.Dataset:
+    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides) -> xr.Dataset:
         ...
     @abstractmethod
     def fetch_profile(self, wmo: int, cycle: int, config: Config | None = None, **overrides) -> xr.Dataset:
@@ -76,7 +76,7 @@ class ArgopyLoader(BaseArgoLoader):
         self.idx.query.box(box)
         return self.idx.to_dataframe()
 
-    def fetch_profiles(self, region, config: Config | None = None, **overrides):
+    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides):
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).region(list(region))
         fetcher.load()
