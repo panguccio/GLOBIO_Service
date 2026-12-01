@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from globio.constants import UNITS as _TARGET_UNITS
-from src.core.profiles import Profiles
+from core.profiles import Profiles
 
 _DIR = Path(__file__).parent / 'plots'
 
@@ -32,7 +32,7 @@ def plot_profiles(profiles: dict[str, Profiles], attr: str = "DOXY",
         if p.ds is None:
             continue
         pres =  p.pres(attr)
-        ax.plot(np.asarray(pres["PRES"].values[0]),)
+        ax.plot()
         ax.plot(p[attr].values, pres.values, label=name)
 
     ax.invert_yaxis()

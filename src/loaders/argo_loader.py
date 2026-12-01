@@ -5,7 +5,7 @@ import xarray as xr
 from argopy import ArgoIndex, DataFetcher
 import argopy
 import requests
-from src.core.profiles import Profiles, Profile
+from core.profiles import Profiles, Profile
 
 
 @dataclass(frozen=True)

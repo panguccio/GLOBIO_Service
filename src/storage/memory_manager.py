@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 import logging
-from src.core.profiles import Profiles, Profile
+from core.profiles import Profiles, Profile
 
 logger = logging.getLogger(__name__)
 
