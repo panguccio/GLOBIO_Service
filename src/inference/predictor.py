@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+import xarray as xr
 from globio import (ProfileDataset, load_checkpoint, predict_mc,
                     pressure_levels, resolve_norm_stats, day_rad_from_date)
 
@@ -31,6 +32,41 @@ class Prediction:
     deterministic: np.ndarray  # eval-mode pass (dropout off), from globio.predict
     max_pres: float | None = None  # max observed pres
     extrapolated: bool = False  # true if a part of the prediction was filled
+
+
+@dataclass
+class BatchResult:
+    target: str
+    predictions: dict[tuple[int, int], Prediction]
+    failures: pd.DataFrame
+
+    def summary(self):
+        n_extrapolated = sum(p.extrapolated for p in self.predictions.values())
+        n_failed = len(self.failures)
+        n_predicted = len(self.predictions)
+        n_total = n_failed + n_predicted
+        counts = pd.Series({
+            "total": n_total,
+            "predicted": n_predicted,
+            "extrapolated": n_extrapolated,
+            "failed": n_failed,
+        })
+        if self.failures.empty:
+            return counts
+        reasons = self.failures["reason"].value_counts().add_prefix("failed: ")
+        return pd.concat([counts, reasons])
+
+
+def _failure_reason(e: Exception) -> str:
+    """Short category of a preprocessing error, to group the failures."""
+    if isinstance(e, KeyError):
+        return f"missing variable: {e.args[0]}"
+    msg = str(e)
+    if msg.startswith("Empty profile"):
+        return "empty after NaN removal"
+    if msg.startswith("window must not exceed"):
+        return "too few points for smoothing"
+    return "other"
 
 
 class GlobioPredictor:
@@ -67,12 +103,45 @@ class GlobioPredictor:
         return Prediction(wmo=wmo, cycle=cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0],
                           deterministic=p["deterministic"][0], max_pres=max_pres, extrapolated=extrapolated)
 
-    def predict_from_profile(self, profile):
+    def predict_profile(self, profile: xr.Dataset):
         self._load()
 
+        return self.predict(**self.prepare_profile(profile))
+
+    def predict_profiles(self, profiles: xr.Dataset, n_samples: int = 100) -> BatchResult:
+        self._load()
+
+        predictions: dict[tuple[int, int], Prediction] = {}
+        failures = []
+        for i in range(profiles.sizes["N_PROF"]):
+            profile = profiles.isel(N_PROF=i)
+            wmo = int(profile["PLATFORM_NUMBER"].values.item())
+            cycle = int(profile["CYCLE_NUMBER"].values.item())
+
+            try:
+                inputs = self.prepare_profile(profiles.isel(N_PROF=i))
+            except (ValueError, KeyError) as e:
+                failures.append({
+                    "wmo": wmo,
+                    "cycle": cycle,
+                    "time": pd.Timestamp(profile["TIME"].values.item()),
+                    "lat": float(profile["LATITUDE"].values.item()),
+                    "lon": float(profile["LONGITUDE"].values.item()),
+                    "reason": _failure_reason(e),
+                    "message": str(e)})
+                continue
+
+            predictions[(wmo, cycle)] = self.predict(**inputs, n_samples=n_samples)
+
+        failures = pd.DataFrame(failures, columns=["wmo", "cycle", "time", "lat", "lon", "reason", "message"])
+        return BatchResult(target=self.target, predictions=predictions, failures=failures)
+
+    def prepare_profile(self, profile: xr.Dataset) -> dict:
         dataset = {}
         depths = []
         for variable in VARIABLES:
+            if variable not in profile:
+                raise KeyError(variable)
             try:
                 pres = np.asarray(profile["PRES"].values, dtype=float)
             except KeyError:
@@ -93,9 +162,8 @@ class GlobioPredictor:
         lon = profile["LONGITUDE"].values.item()
 
         max_pres = min(depths)
-
-        return self.predict(wmo=wmo, cycle=cycle, year=year, day_rad=day_rad, lat=lat, lon=lon,
-                            temp=dataset["TEMP"], psal=dataset["PSAL"], doxy=dataset["DOXY"], max_pres=max_pres)
+        return {"wmo": wmo, "cycle": cycle, "day_rad": day_rad, "lat": lat, "lon": lon, "max_pres": max_pres,
+                "year": year, "temp": dataset["TEMP"], "psal": dataset["PSAL"], "doxy": dataset["DOXY"]}
 
     def discretize(self, values, pres):
         # clean nan
