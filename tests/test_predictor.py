@@ -1,7 +1,9 @@
 import numpy as np
+import pandas as pd
 import pytest
+import xarray as xr
 
-from inference.predictor import GlobioPredictor
+from inference.predictor import BatchResult, GlobioPredictor, Prediction
 import inference.predictor as predictor_module
 
 
@@ -138,3 +140,61 @@ def test_smooth_does_not_modify_input():
 def test_smooth_window_too_large_raises():
     with pytest.raises(ValueError, match="window"):
         GlobioPredictor.smooth(np.arange(3, dtype=float), window=5)
+
+
+# ---------- multiple profiles ----------
+
+def test_batch_result_summary():
+    p = Prediction(wmo=1, cycle=1, target="CHLA", grid=np.zeros(3), mean=np.zeros(3),
+                   std=np.zeros(3), deterministic=np.zeros(3), extrapolated=True)
+    failures = pd.DataFrame([{"wmo": 2, "cycle": 1, "reason": "missing variable", "message": ""}])
+    res = BatchResult("CHLA", {(1, 1): p}, failures)
+    s = res.summary()
+    assert s["total"] == 2 and s["predicted"] == 1 and s["extrapolated"] == 1
+    assert s["failed: missing variable"] == 1
+
+def _profiles(depths, drop_doxy_at=None):
+    """Synthetic argopy-like dataset: one profile per entry of `depths` (max pressure)."""
+    n_levels = 300
+    pres = np.full((len(depths), n_levels), np.nan)
+    for i, d in enumerate(depths):
+        pres[i] = np.linspace(1, d, n_levels)
+    values = np.where(np.isfinite(pres), 10.0, np.nan)
+    doxy = values.copy()
+    if drop_doxy_at is not None:
+        doxy[drop_doxy_at] = np.nan                       # profilo tutto NaN in DOXY
+    n = len(depths)
+    dims = ("N_PROF", "N_LEVELS")
+    return xr.Dataset({
+        "PRES": (dims, pres), "TEMP": (dims, values), "PSAL": (dims, values), "DOXY": (dims, doxy),
+        "PLATFORM_NUMBER": ("N_PROF", np.arange(1000, 1000 + n)),
+        "CYCLE_NUMBER": ("N_PROF", np.ones(n, dtype=int)),
+        "TIME": ("N_PROF", pd.date_range("2026-06-01", periods=n)),
+        "LATITUDE": ("N_PROF", np.full(n, 40.0)),
+        "LONGITUDE": ("N_PROF", np.full(n, 10.0)),
+    })
+
+
+def test_predict_profiles_splits_predicted_and_failed(fake_model):
+    profiles = _profiles(depths=[500, 100, 500], drop_doxy_at=2)
+    res = fake_model.predict_profiles(profiles)
+
+    assert set(res.predictions) == {(1000, 1), (1001, 1)}
+    assert list(res.failures[["wmo", "cycle"]].itertuples(index=False, name=None)) == [(1002, 1)]
+    assert res.failures.reason.iloc[0] == "empty after NaN removal"
+
+    s = res.summary()
+    assert s["total"] == 3 and s["predicted"] == 2 and s["failed"] == 1
+    assert s["predicted"] + s["failed"] == s["total"]
+
+
+def test_predict_profiles_missing_variable(fake_model):
+    res = fake_model.predict_profiles(_profiles(depths=[500]).drop_vars("DOXY"))
+    assert res.predictions == {}
+    assert res.failures.reason.iloc[0] == "missing variable: DOXY"
+
+
+def test_predict_profiles_no_failures_has_columns(fake_model):
+    res = fake_model.predict_profiles(_profiles(depths=[500]))
+    assert res.failures.empty
+    assert "reason" in res.failures.columns
