@@ -22,6 +22,7 @@ if __name__ == "__main__":
     region = [-5, 36, 30, 46, 0, 2000, start_date, end_date]
 
     profiles = loader.fetch_profiles(region=region)
+    profiles = convert_mmol(profiles)
 
     print("Argo data downloaded. Saving in memory...")
 
@@ -40,7 +41,7 @@ if __name__ == "__main__":
         "SUPERFLOAT": MemoryManager("data_example").load_profile(6901774, 112),
     }
 
-    plot_profiles(profiles=name_profiles_ses, attr="DOXY", title=f"6901774_112")
+    plot_profiles(profiles=name_profiles_ses, attr="DOXY", title=f"6901774_112", show=True)
 
     # inference on single profile
     predictor = GlobioPredictor(target="CHLA")
@@ -49,11 +50,11 @@ if __name__ == "__main__":
     # try to load actual data
     try:
         chla_profile = loader.fetch_profile(wmo=6901774, cycle=112, params=["CHLA"])
-        plot_prediction(prediction, chla_profile)
+        plot_prediction(prediction, chla_profile, show=True)
     except Exception as e:
         print(e)
 
-    plot_prediction(prediction)
+    plot_prediction(prediction, show=True)
 
 
 
