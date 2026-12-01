@@ -123,7 +123,6 @@ class MemoryManager:
     def _get_path_from_profile(self, profile: xr.Dataset) -> Path:
         """Returns complete path from profile."""
         mode = str(profile['DOXY_DATA_MODE'].values.item())
-        if mode == "A": mode = "D"
         wmo = int(profile['PLATFORM_NUMBER'].values.item())
         cycle = int(profile['CYCLE_NUMBER'].values.item())
         return self._format_profile_path(mode, wmo, cycle)

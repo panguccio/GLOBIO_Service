@@ -2,5 +2,5 @@
 /src/data/*
 /src/main.ipynb
 /test/
-/src/models/weights/*
-/src/models/dataset/
+/src/inference/models/weights/*
+/src/inference/models/dataset/

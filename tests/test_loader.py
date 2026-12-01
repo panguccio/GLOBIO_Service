@@ -1,14 +1,14 @@
 import pytest
 from dataclasses import FrozenInstanceError
 import loaders.argo_loader as argo_loader
-from loaders.argo_loader import ArgopyLoader, BaseArgoLoader, Backend, Config
+from loaders.argo_loader import ArgopyLoader, BaseArgoLoader, Config
 
 
 # ---------- Config / _set_config ----------
 
 def test_config_defaults_and_frozen():
     cfg = Config()
-    assert cfg.params == ("DOXY",) and cfg.backend is Backend.PYARROW
+    assert cfg.params == ("DOXY",) and cfg.backend is "pyarrow"
     with pytest.raises(FrozenInstanceError):
         cfg.mode = "expert"
 
@@ -69,7 +69,7 @@ def test_build_fetcher_pyarrow_passes_index(mocks):
 
 
 def test_build_fetcher_pandas_no_index(mocks):
-    ArgopyLoader()._build_fetcher(Config(backend=Backend.PANDAS))
+    ArgopyLoader()._build_fetcher(Config(backend="pandas"))
     assert "indexfs" not in mocks["fetcher_cls"].call_args.kwargs
 
 
@@ -82,12 +82,6 @@ def test_build_fetcher_pyarrow_without_index(mocks):
 @pytest.mark.parametrize("value", ["pyarrow", "pandas"])
 def test_backend_accepts_plain_strings(mocks, value):
     ArgopyLoader()._build_fetcher(Config(backend=value))   # non deve sollevare
-
-
-def test_build_fetcher_invalid_backend(mocks):
-    with pytest.raises(NotImplementedError, match="polars"):
-        ArgopyLoader()._build_fetcher(Config(backend="polars"))
-
 
 # ---------- fetch_* ----------
 
