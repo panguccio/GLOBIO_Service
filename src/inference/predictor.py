@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import torch
 import xarray as xr
+from core.profiles import Profile, Profiles
 from globio import (ProfileDataset, load_checkpoint, predict_mc,
                     pressure_levels, resolve_norm_stats, day_rad_from_date)
 
@@ -116,30 +117,30 @@ class GlobioPredictor:
         return Prediction(wmo=wmo, cycle=cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0],
                           deterministic=p["deterministic"][0], max_pres=max_pres, extrapolated=extrapolated)
 
-    def predict_profile(self, profile: xr.Dataset):
+    def predict_profile(self, profile: Profile):
         self._load()
 
         return self.predict(**self.prepare_profile(profile))
 
-    def predict_profiles(self, profiles: xr.Dataset, n_samples: int = 100) -> BatchResult:
+    def predict_profiles(self, profiles: Profiles, n_samples: int = 100) -> BatchResult:
         self._load()
 
         predictions: dict[tuple[int, int], Prediction] = {}
         failures = []
-        for i in range(profiles.sizes["N_PROF"]):
-            profile = profiles.isel(N_PROF=i)
-            wmo = int(profile["PLATFORM_NUMBER"].values.item())
-            cycle = int(profile["CYCLE_NUMBER"].values.item())
+        for i in range(len(profiles)):
+            profile = profiles[i]
+            wmo = profile.wmo
+            cycle = profile.cycle
 
             try:
-                inputs = self.prepare_profile(profiles.isel(N_PROF=i))
+                inputs = self.prepare_profile(profile)
             except (ValueError, KeyError) as e:
                 failures.append({
                     "wmo": wmo,
                     "cycle": cycle,
-                    "time": pd.Timestamp(profile["TIME"].values.item()),
-                    "lat": float(profile["LATITUDE"].values.item()),
-                    "lon": float(profile["LONGITUDE"].values.item()),
+                    "time": profile.time,
+                    "lat": profile.lat,
+                    "lon": profile.lon,
                     "reason": _failure_reason(e),
                     "message": str(e)})
                 continue
@@ -149,37 +150,36 @@ class GlobioPredictor:
         failures = pd.DataFrame(failures, columns=["wmo", "cycle", "time", "lat", "lon", "reason", "message"])
         return BatchResult(target=self.target, predictions=predictions, failures=failures)
 
-    def prepare_profile(self, profile: xr.Dataset) -> dict:
+    def prepare_profile(self, profile: Profile) -> dict:
         dataset = {}
         depths = []
         for variable in VARIABLES:
-            if variable not in profile:
+            if not profile.has(variable):
                 raise KeyError(variable)
-            try:
-                pres = np.asarray(profile["PRES"].values, dtype=float)
-            except KeyError:
-                pres = np.asarray(profile[f"{variable}_PRES"].values, dtype=float)
 
-            values = np.asarray(profile[variable].values)
-            values, max_pres = self.discretize(values, pres)
+            max_pres = profile.max_pres()
             depths.append(max_pres)
+
+            values = self.discretize(profile, variable)
             values = self.smooth(values)
             dataset[variable] = values
 
-        wmo = profile["PLATFORM_NUMBER"].values.item()
-        cycle = profile["CYCLE_NUMBER"].values.item()
-        timestamp = pd.Timestamp(profile["TIME"].values.item())
+        wmo = profile.wmo
+        cycle = profile.cycle
+        timestamp = pd.Timestamp(profile.time)
         day_rad = day_rad_from_date(timestamp)
         year = int(timestamp.year)
-        lat = profile["LATITUDE"].values.item()
-        lon = profile["LONGITUDE"].values.item()
+        lat = profile.lat
+        lon = profile.lon
 
         max_pres = min(depths)
         return {"wmo": wmo, "cycle": cycle, "day_rad": day_rad, "lat": lat, "lon": lon, "max_pres": max_pres,
                 "year": year, "temp": dataset["TEMP"], "psal": dataset["PSAL"], "doxy": dataset["DOXY"]}
 
-    def discretize(self, values, pres):
+    def discretize(self, profile: Profile, variable: str):
         # clean nan
+        values = profile.values(variable)
+        pres = profile.pres()
         mask = ~np.isnan(values) & np.isfinite(pres)
         values, pres = values[mask], pres[mask]
         if values.size == 0:
@@ -189,7 +189,6 @@ class GlobioPredictor:
         pres, values = pres[order], values[order]
 
         grid = self.grid
-        max_pres = float(pres.max())
 
         mid = (grid[1:] + grid[:-1]) / 2
         lower = np.concatenate(([grid[0] - (grid[1] - grid[0]) / 2], mid))
@@ -201,7 +200,7 @@ class GlobioPredictor:
             near = (pres >= lower[i]) & (pres < upper[i])
             if near.any():
                 out[i] = values[near].mean()
-        return out, max_pres
+        return out
 
     @staticmethod
     def smooth(values: np.ndarray, window: int = 5) -> np.ndarray:
