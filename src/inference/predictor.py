@@ -56,6 +56,19 @@ class BatchResult:
         reasons = self.failures["reason"].value_counts().add_prefix("failed: ")
         return pd.concat([counts, reasons])
 
+@dataclass
+class GlobioInput:
+    wmo: int
+    cycle: int
+    year: int
+    day_rad: float
+    lat: float
+    lon: float
+    temp: list
+    psal: list
+    doxy: list
+    max_pres: float
+
 
 def _failure_reason(e: Exception) -> str:
     """Short category of a preprocessing error, to group the failures."""
