@@ -6,6 +6,8 @@ import torch
 from globio import (ProfileDataset, load_checkpoint, predict_mc,
                     pressure_levels, resolve_norm_stats, day_rad_from_date)
 
+from inference.load_models import WEIGHTS_DIR, download_weights
+
 MODELS = Path(__file__).parent / "models"
 
 FILES = {  # (target, dataset) -> (weights, normalization)
@@ -35,7 +37,7 @@ class GlobioPredictor:
             raise ValueError(f"{key} not available. Valid: {sorted(FILES)}")
         self.target, self.dataset = key
         w, n = FILES.get(key, (None, None))
-        self.weights_path = Path(weights_path or MODELS / "weights" / w)
+        self.weights_path = Path(weights_path or WEIGHTS_DIR / w)
         self.norm_path = Path(norm_path or MODELS / "normalization" / n)
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.grid = np.asarray(pressure_levels(self.target))
@@ -43,6 +45,8 @@ class GlobioPredictor:
 
     def _load(self):
         if self._model is None:
+            if not self.weights_path.exists() and self.weights_path.parent == WEIGHTS_DIR:
+                download_weights([self.weights_path.name])
             self._model, info = load_checkpoint(self.weights_path, self.target, device=self.device)
             self._stats = resolve_norm_stats(info, self.norm_path)
 
