@@ -1,8 +1,8 @@
 from __future__ import annotations
-
 from pathlib import Path
 from typing import Iterable
-
+import pandas as pd
+import numpy as np
 import xarray as xr
 
 class Profile:
@@ -10,12 +10,7 @@ class Profile:
         self.ds = ds
 
     def has(self, attribute: str) -> bool:
-        return attribute in self.ds.dims
-
-    def get(self, attribute: str) -> xr.DataArray:
-        if attribute not in self.ds.dims:
-            raise ValueError(f"Attribute {attribute} is not available.")
-        return self.ds[attribute]
+        return attribute in self.ds
 
     @property
     def mode(self):
@@ -28,6 +23,33 @@ class Profile:
     @property
     def cycle(self):
         return self.ds["CYCLE_NUMBER"].values.item()
+
+    @property
+    def time(self) -> pd.Timestamp:
+        return pd.Timestamp(self.ds["TIME"].values.item())
+
+    @property
+    def lat(self) -> float:
+        return float(self.ds["LATITUDE"].values.item())
+
+    @property
+    def lon(self) -> float:
+        return float(self.ds["LONGITUDE"].values.item())
+
+    def values(self, variable: str) -> np.ndarray:
+        try:
+            return self.ds[variable].values
+        except KeyError:
+            raise ValueError(f"Variable {variable} is not available.")
+
+    def pres(self, attribute: str | None = None) -> np.ndarray:
+        if attribute is None:
+            return self.values("PRES")
+        else:
+            return self.values(f"PRES_{attribute}")
+
+    def max_pres(self):
+        return np.nanmax(self.pres())
 
     def to_netcdf(self, path: Path):
         self.ds.to_netcdf(path=path, format="NETCDF4")
