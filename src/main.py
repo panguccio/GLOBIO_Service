@@ -45,7 +45,7 @@ if __name__ == "__main__":
 
     # inference on single profile
     predictor = GlobioPredictor(target="CHLA")
-    prediction = predictor.predict_from_profile(standard_profile)
+    prediction = predictor.predict_profile(standard_profile)
 
     # try to load actual data
     try:
