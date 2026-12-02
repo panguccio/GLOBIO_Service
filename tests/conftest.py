@@ -16,6 +16,8 @@ def mocks(monkeypatch):
 
     monkeypatch.setattr(argo_loader, "ArgoIndex", index_cls)
     monkeypatch.setattr(argo_loader, "DataFetcher", fetcher_cls)
+    # niente rete nei test unitari: ERDDAP risulta sempre disponibile
+    monkeypatch.setattr(argo_loader, "_src_available", lambda: True)
     monkeypatch.setattr(argo_loader.argopy, "reset_options", MagicMock())
     monkeypatch.setattr(argo_loader.argopy, "clear_cache", MagicMock())
     monkeypatch.setattr(argo_loader.argopy, "set_options", MagicMock())

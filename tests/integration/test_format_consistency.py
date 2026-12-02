@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from loaders.argo_loader import ArgopyLoader
+from core.profiles import Profile, Profiles
 
 pytestmark = pytest.mark.integration  # richiede rete; marker registrato in pyproject.toml
 
@@ -25,71 +25,68 @@ def signature(ds: xr.Dataset) -> dict:
     }
 
 
-def profile_at(ds: xr.Dataset, i: int) -> xr.Dataset:
-    """Un profilo che mantiene N_PROF (lunghezza 1), come nei file salvati."""
-    return ds.isel(N_PROF=[i])
-
-
 def trim_levels(ds: xr.Dataset) -> xr.Dataset:
     """Toglie i livelli di riempimento (PRES tutta NaN) e le coordinate indice.
 
     fetch_profiles riempie con NaN fino al massimo N_LEVELS tra i profili,
     mentre fetch_profile ha solo i livelli suoi: va riallineato prima del confronto.
+    Funziona sia con N_PROF (Profiles) sia senza (Profile).
     """
-    valid = ds["PRES"].notnull().any("N_PROF").values
-    return ds.isel(N_LEVELS=valid).drop_vars(["N_PROF", "N_LEVELS"], errors="ignore")
+    valid = ds["PRES"].notnull()
+    if "N_PROF" in valid.dims:
+        valid = valid.any("N_PROF")
+    return ds.isel(N_LEVELS=valid.values).drop_vars(["N_PROF", "N_LEVELS"], errors="ignore")
 
 
 # ---------- fixture ----------
 
+@pytest.fixture(scope="module")
+def region_profiles(loader) -> Profiles:
+    profiles = loader.fetch_profiles(SMALL_REGION)
+    assert isinstance(profiles, Profiles)
+    assert "N_PROF" in profiles.ds.dims, "N_PROF deve essere una dimensione, non uno scalare"
+    assert len(profiles) > 0, "nessun profilo nella regione di test"
+    return profiles
+
 
 @pytest.fixture(scope="module")
-def region_profiles(loader) -> xr.Dataset:
-    ds = loader.fetch_profiles(SMALL_REGION)
-    assert isinstance(ds, xr.Dataset)
-    assert "N_PROF" in ds.dims, "N_PROF deve essere una dimensione, non uno scalare"
-    assert ds.sizes["N_PROF"] > 0, "nessun profilo nella regione di test"
-    return ds
-
-
-@pytest.fixture(scope="module")
-def sample(region_profiles):
-    """Fino a MAX_PROFILES coppie (indice, wmo, ciclo) prese dalla regione."""
-    n = min(MAX_PROFILES, region_profiles.sizes["N_PROF"])
-    wmos = region_profiles["PLATFORM_NUMBER"].values
-    cycles = region_profiles["CYCLE_NUMBER"].values
-    return [(i, int(wmos[i]), int(cycles[i])) for i in range(n)]
+def sample(region_profiles: Profiles) -> list[tuple[int, int, int]]:
+    """Fino a MAX_PROFILES terne (indice, wmo, ciclo) prese dalla regione."""
+    keys = region_profiles.keys()[:MAX_PROFILES]
+    return [(i, wmo, cycle) for i, (wmo, cycle) in enumerate(keys)]
 
 
 # ---------- test ----------
 
-def test_region_layout(region_profiles):
+def test_region_layout(region_profiles: Profiles):
     """Variabili per profilo -> (N_PROF,), variabili per livello -> (N_PROF, N_LEVELS)."""
+    ds = region_profiles.ds
     for name in LEVEL_VARS:
-        assert region_profiles[name].dims == ("N_PROF", "N_LEVELS"), name
+        assert ds[name].dims == ("N_PROF", "N_LEVELS"), name
     for name in ("PLATFORM_NUMBER", "CYCLE_NUMBER", "DOXY_DATA_MODE", "LATITUDE", "LONGITUDE", "TIME"):
-        assert region_profiles[name].dims == ("N_PROF",), name
+        assert ds[name].dims == ("N_PROF",), name
 
 
-def test_no_duplicate_or_unsorted_pressure(region_profiles):
-    for i in range(region_profiles.sizes["N_PROF"]):
-        p = region_profiles["PRES"].values[i]
+def test_no_duplicate_or_unsorted_pressure(region_profiles: Profiles):
+    for i, profile in enumerate(region_profiles):
+        p = profile.pres()
         p = p[~np.isnan(p)]
         assert np.all(np.diff(p) > 0), f"profilo {i}: PRES duplicata o non crescente"
 
 
-def test_fetch_profile_has_single_profile_layout(loader, region_profiles, sample):
+def test_fetch_profile_has_single_profile_layout(loader, region_profiles: Profiles, sample):
     _, wmo, cycle = sample[0]
     single = loader.fetch_profile(wmo, cycle)
-    assert single.sizes["N_PROF"] == 1
-    assert signature(single) == signature(profile_at(region_profiles, 0))
+    assert isinstance(single, Profile)
+    assert "N_PROF" not in single.ds.dims        # Profile toglie la dimensione N_PROF
+    assert signature(single.ds) == signature(region_profiles[0].ds)
 
 
-def test_fetch_profile_matches_fetch_profiles(loader, region_profiles, sample):
+def test_fetch_profile_matches_fetch_profiles(loader, region_profiles: Profiles, sample):
     for i, wmo, cycle in sample:
         single = loader.fetch_profile(wmo, cycle)
         # gli attrs (history, date di download) possono differire: assert_allclose li ignora
         xr.testing.assert_allclose(
-            trim_levels(profile_at(region_profiles, i)),
-            trim_levels(single),
+            trim_levels(region_profiles[i].ds),
+            trim_levels(single.ds),
         )
