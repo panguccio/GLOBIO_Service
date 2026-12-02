@@ -4,7 +4,7 @@ matplotlib.use("Agg")
 import numpy as np
 import pytest
 import xarray as xr
-
+from core.profiles import Profile
 import graphics.plotter as plotter
 from inference.predictor import Prediction
 
@@ -59,9 +59,11 @@ def test_plot_prediction_saves_without_showing(target, unit, monkeypatch):
 def test_plot_prediction_with_observed_2d():
     obs = xr.Dataset({"CHLA": (("N_PROF", "N_LEVELS"), [[0.5, 0.3, 0.1]]),
                       "PRES": (("N_PROF", "N_LEVELS"), [[5.0, 50.0, 150.0]])})
-    assert plotter.plot_prediction(make_prediction(), observed=obs).exists()
+    profile = Profile(obs)
+    assert plotter.plot_prediction(make_prediction(), profile=profile).exists()
 
 
 def test_plot_prediction_observed_without_target():
     obs = xr.Dataset({"PRES": ("N_LEVELS", [5.0, 50.0])})
-    assert plotter.plot_prediction(make_prediction(), observed=obs).exists()
+    profile = Profile(obs)
+    assert plotter.plot_prediction(make_prediction(), profile=profile).exists()
