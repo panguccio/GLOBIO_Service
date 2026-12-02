@@ -14,7 +14,6 @@ UNITS = {"DOXY": "mmol m-3", "TEMP": "degC", "PSAL": "PSU", **_TARGET_UNITS}
 
 
 def unit_label(var: str) -> str:
-    """Matplotlib label for the unit of `var`, e.g. 'mmol m-3' -> 'mmol m$^{-3}$'."""
     unit = UNITS.get(var.upper())
     if unit is None:
         return ""
@@ -23,8 +22,6 @@ def unit_label(var: str) -> str:
 
 def plot_profiles(profiles: dict[str, Profile | None], attr: str = "DOXY",
                   title: str | None = None, show: bool = False) -> Path:
-    """Overlay one profile per dataset: value on x, pressure on y (inverted).
-    Returns the path of the saved figure."""
     title = title or f"{attr.lower()} profiles"
     fig, ax = plt.subplots(figsize=(6, 8))
 
@@ -44,9 +41,6 @@ def plot_profiles(profiles: dict[str, Profile | None], attr: str = "DOXY",
 
 def plot_prediction(result, profile: Profile | None = None,
                     title: str | None = None, show: bool = False) -> Path:
-    """Plot the MC mean ±1/2 std of a Prediction, optionally vs. observed data.
-    `observed` is the Argo profile (xarray) containing result.target and PRES.
-    Returns the path of the saved figure."""
     title = title or f"{result.wmo}-{result.cycle} Predicted {result.target} (MC mean)"
     fig, ax = plt.subplots(figsize=(4, 6))
 
