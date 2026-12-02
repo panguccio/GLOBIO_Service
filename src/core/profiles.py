@@ -79,6 +79,28 @@ class Profiles:
             raise ValueError("Profiles needs a dataset with an N_PROF dimension.")
         self.ds = ds
 
+    def __len__(self):
+        return self.ds.sizes["N_PROF"]
+
+    @overload
+    def __getitem__(self, idx: int | np.integer) -> Profile: ...
+
+    @overload
+    def __getitem__(self, idx: slice | list[int]) -> Profiles: ...
+
+    def __getitem__(self, idx: int | np.integer | slice | list[int]) -> Profile | Profiles:
+        if isinstance(idx, int | np.integer):
+            return Profile(self.ds.isel(N_PROF=idx))
+        return Profiles(self.ds.isel(N_PROF=idx))
+
+    def __iter__(self):
+        for i in range(len(self)):
+            yield self[i]
+
+    def __repr__(self) -> str:
+        return f"Profiles(n={len(self)}, variables={sorted(map(str, self.ds.data_vars))})"
+
+
     @classmethod
     def from_list(cls, items: Iterable[Profile | xr.Dataset]) -> Profiles:
         datasets = [p.ds if isinstance(p, Profile) else p for p in items]
@@ -112,23 +134,5 @@ class Profiles:
         except ValueError:
             return None
 
-    def __len__(self):
-        return self.ds.sizes["N_PROF"]
-
-    @overload
-    def __getitem__(self, idx: int) -> Profile: ...
-
-    @overload
-    def __getitem__(self, idx: slice | list[int]) -> Profiles: ...
-
-    def __getitem__(self, idx: int | slice | list[int]) -> Profile | Profiles:
-        if isinstance(idx, int):
-            return Profile(self.ds.isel(N_PROF=idx))
-        return Profiles(self.ds.isel(N_PROF=idx))
-
-    def __iter__(self):
-        for i in range(len(self)):
-            yield self[i]
-
-    def __repr__(self) -> str:
-        return f"Profiles(n={len(self)}, variables={sorted(map(str, self.ds.data_vars))})"
+    def apply(self, method):
+        self.ds = method(self.ds)
