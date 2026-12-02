@@ -38,7 +38,7 @@ class BaseArgoLoader(ABC):
     def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides) -> Profiles:
         ...
     @abstractmethod
-    def fetch_profile(self, wmo: int, cycle: int, config: Config | None = None, **overrides) -> Profiles:
+    def fetch_profile(self, wmo: int, cycle: int, config: Config | None = None, **overrides) -> Profile:
         ...
 
 class ArgopyLoader(BaseArgoLoader):
@@ -74,13 +74,21 @@ class ArgopyLoader(BaseArgoLoader):
         self.idx.query.box(box)
         return self.idx.to_dataframe()
 
-    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides):
+    def list_profiles(self, box) -> list[tuple[int, int]]:
+        """(wmo, cycle) dei profili nell'indice dentro il box, senza scaricare i dati."""
+        df = self.get_index_box(box)
+        out = []
+        for i in range(len(df)):
+            out.append((int(df["wmo"].iloc[i]), int(df["cyc"].iloc[i])))
+        return out
+
+    def fetch_profiles(self, region: Sequence[int | str], config: Config | None = None, **overrides) -> Profiles:
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).region(list(region))
         fetcher.load()
         return Profiles(fetcher.data.argo.point2profile())
 
-    def fetch_profile(self, wmo, cycle, config: Config | None = None, **overrides):
+    def fetch_profile(self, wmo, cycle, config: Config | None = None, **overrides) -> Profile:
         cfg = self._set_config(config, **overrides)
         fetcher = self._build_fetcher(cfg).profile(wmo, cycle)
         fetcher.load()
