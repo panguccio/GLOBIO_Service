@@ -22,13 +22,13 @@ if __name__ == "__main__":
     region = [-5, 36, 30, 46, 0, 2000, start_date, end_date]
 
     profiles = loader.fetch_profiles(region=region)
-    profiles = convert_mmol(profiles)
+    profiles.apply(convert_mmol)
 
     print("Argo data downloaded. Saving in memory...")
 
     # preprocessing conversions
-    profiles = convert_mmol(profiles)
-    profiles = convert_argo_to_standard(profiles)
+    profiles.apply(convert_mmol)
+    profiles.apply(convert_argo_to_standard)
 
     # saving the profiles in memory
     memory = MemoryManager("data/test")
