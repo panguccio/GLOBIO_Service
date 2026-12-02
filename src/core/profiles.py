@@ -1,6 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Callable
 import pandas as pd
 import numpy as np
 import xarray as xr
@@ -134,5 +134,6 @@ class Profiles:
         except ValueError:
             return None
 
-    def apply(self, method):
+    def apply(self, method: Callable[[xr.Dataset], xr.Dataset]):
         self.ds = method(self.ds)
+        return self
