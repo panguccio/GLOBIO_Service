@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+from core.profiles import Profiles
 from inference.predictor import BatchResult, GlobioPredictor, Prediction
 import inference.predictor as predictor_module
 
@@ -37,17 +38,16 @@ def test_normalization_files_exist(target, dataset):
 
 def test_discretize_output_on_grid(predictor):
     pres = np.linspace(0, predictor.grid.max() + 50, 500)
-    out, max_pres = predictor.discretize(pres * 2.0, pres)
+    out = predictor.discretize(pres * 2.0, pres)
     assert out.shape == predictor.grid.shape
     assert not np.isnan(out).any()
-    assert max_pres == pytest.approx(pres.max())
 
 
 def test_discretize_linear_profile_is_preserved(predictor):
     # campioni simmetrici attorno a ogni livello: la media del bin è il valore al livello
     g = predictor.grid
     pres = np.sort(np.concatenate((g - 0.25, g + 0.25)))
-    out, _ = predictor.discretize(3.0 * pres + 1.0, pres)
+    out = predictor.discretize(3.0 * pres + 1.0, pres)
     np.testing.assert_allclose(out[1:-1], 3.0 * predictor.grid[1:-1] + 1.0, atol=1e-6)
 
 
@@ -55,8 +55,8 @@ def test_discretize_unsorted_input(predictor):
     pres = np.arange(0, predictor.grid.max() + 1, 1.0)
     rng = np.random.default_rng(0)
     order = rng.permutation(pres.size)
-    sorted_out, _ = predictor.discretize(pres.copy(), pres)
-    shuffled_out, _ = predictor.discretize(pres[order], pres[order])
+    sorted_out = predictor.discretize(pres.copy(), pres)
+    shuffled_out = predictor.discretize(pres[order], pres[order])
     np.testing.assert_allclose(sorted_out, shuffled_out)
 
 
@@ -64,7 +64,7 @@ def test_discretize_ignores_nan(predictor):
     pres = np.arange(0, predictor.grid.max() + 1, 1.0)
     values = pres.copy()
     values[::7] = np.nan
-    out, _ = predictor.discretize(values, pres)
+    out = predictor.discretize(values, pres)
     assert not np.isnan(out).any()
 
 
@@ -77,10 +77,9 @@ def test_discretize_all_nan_raises(predictor):
 def test_discretize_shallow_profile_is_extended(predictor):
     pres = np.arange(0, predictor.grid.max() / 2, 1.0)
     values = pres * 2.0
-    out, max_pres = predictor.discretize(values, pres)
+    out = predictor.discretize(values, pres)
     assert out.shape == predictor.grid.shape
-    assert max_pres == pres.max()
-    below = predictor.grid > max_pres
+    below = predictor.grid > pres.max()
     np.testing.assert_allclose(out[below], values[-1])
 
 # ---------- extrapolated --------
@@ -153,8 +152,8 @@ def test_batch_result_summary():
     assert s["total"] == 2 and s["predicted"] == 1 and s["extrapolated"] == 1
     assert s["failed: missing variable"] == 1
 
-def _profiles(depths, drop_doxy_at=None):
-    """Synthetic argopy-like dataset: one profile per entry of `depths` (max pressure)."""
+def _profiles(depths, drop_doxy_at=None) -> Profiles:
+    """Synthetic argopy-like Profiles: one profile per entry of `depths` (max pressure)."""
     n_levels = 300
     pres = np.full((len(depths), n_levels), np.nan)
     for i, d in enumerate(depths):
@@ -165,14 +164,14 @@ def _profiles(depths, drop_doxy_at=None):
         doxy[drop_doxy_at] = np.nan                       # profilo tutto NaN in DOXY
     n = len(depths)
     dims = ("N_PROF", "N_LEVELS")
-    return xr.Dataset({
+    return Profiles(xr.Dataset({
         "PRES": (dims, pres), "TEMP": (dims, values), "PSAL": (dims, values), "DOXY": (dims, doxy),
         "PLATFORM_NUMBER": ("N_PROF", np.arange(1000, 1000 + n)),
         "CYCLE_NUMBER": ("N_PROF", np.ones(n, dtype=int)),
         "TIME": ("N_PROF", pd.date_range("2026-06-01", periods=n)),
         "LATITUDE": ("N_PROF", np.full(n, 40.0)),
         "LONGITUDE": ("N_PROF", np.full(n, 10.0)),
-    })
+    }))
 
 
 def test_predict_profiles_splits_predicted_and_failed(fake_model):
@@ -185,11 +184,10 @@ def test_predict_profiles_splits_predicted_and_failed(fake_model):
 
     s = res.summary()
     assert s["total"] == 3 and s["predicted"] == 2 and s["failed"] == 1
-    assert s["predicted"] + s["failed"] == s["total"]
 
 
 def test_predict_profiles_missing_variable(fake_model):
-    res = fake_model.predict_profiles(_profiles(depths=[500]).drop_vars("DOXY"))
+    res = fake_model.predict_profiles(Profiles(_profiles(depths=[500]).ds.drop_vars("DOXY")))
     assert res.predictions == {}
     assert res.failures.reason.iloc[0] == "missing variable: DOXY"
 
@@ -198,3 +196,15 @@ def test_predict_profiles_no_failures_has_columns(fake_model):
     res = fake_model.predict_profiles(_profiles(depths=[500]))
     assert res.failures.empty
     assert "reason" in res.failures.columns
+
+
+def test_predict_profiles_extrapolated_uses_shallowest_variable(fake_model):
+    # TEMP e PSAL arrivano a 500 dbar, DOXY si ferma a 100: il profilo va segnato come estrapolato
+    profiles = _profiles(depths=[500])
+    doxy = profiles.ds["DOXY"].values.copy()
+    doxy[profiles.ds["PRES"].values > 100] = np.nan
+    profiles.ds["DOXY"] = (("N_PROF", "N_LEVELS"), doxy)
+
+    pred = fake_model.predict_profiles(profiles).predictions[(1000, 1)]
+    assert pred.extrapolated is True
+    assert pred.max_pres <= 100

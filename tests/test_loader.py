@@ -1,6 +1,10 @@
+import numpy as np
+import pandas as pd
 import pytest
+import xarray as xr
 from dataclasses import FrozenInstanceError
 import loaders.argo_loader as argo_loader
+from core.profiles import Profile, Profiles
 from loaders.argo_loader import ArgopyLoader, BaseArgoLoader, Config
 
 
@@ -85,25 +89,42 @@ def test_backend_accepts_plain_strings(mocks, value):
 
 # ---------- fetch_* ----------
 
+def _argo_dataset(n_prof: int) -> xr.Dataset:
+    """Piccolo dataset nel formato di point2profile (N_PROF x N_LEVELS)."""
+    return xr.Dataset({
+        "PRES": (("N_PROF", "N_LEVELS"), np.tile(np.arange(5.0), (n_prof, 1))),
+        "PLATFORM_NUMBER": ("N_PROF", np.arange(6902746, 6902746 + n_prof)),
+        "CYCLE_NUMBER": ("N_PROF", np.full(n_prof, 12)),
+    })
+
+
 def test_fetch_profiles_chain(mocks):
+    ds = _argo_dataset(n_prof=3)
+    mocks["fetcher"].data.argo.point2profile.return_value = ds
     region = (-5, 5, 36, 40, 0, 500, "2020-07-01", "2020-07-10")
     out = ArgopyLoader().fetch_profiles(region)
     mocks["fetcher"].region.assert_called_once_with(list(region))
     mocks["fetcher"].load.assert_called_once()
-    assert out is mocks["fetcher"].data.argo.point2profile.return_value
+    assert isinstance(out, Profiles)
+    assert out.ds is ds
+    assert len(out) == 3
 
 
 def test_fetch_profiles_overrides_reach_fetcher(mocks):
+    mocks["fetcher"].data.argo.point2profile.return_value = _argo_dataset(n_prof=1)
     ArgopyLoader().fetch_profiles([0] * 8, mode="expert", cache=False)
     kwargs = mocks["fetcher_cls"].call_args.kwargs
     assert kwargs["mode"] == "expert" and kwargs["cache"] is False
 
 
 def test_fetch_profile(mocks):
+    mocks["fetcher"].data.argo.point2profile.return_value = _argo_dataset(n_prof=1)
     out = ArgopyLoader().fetch_profile(6902746, 12)
     mocks["fetcher"].profile.assert_called_once_with(6902746, 12)
     mocks["fetcher"].load.assert_called_once()
-    assert out is mocks["fetcher"].data.argo.point2profile.return_value
+    assert isinstance(out, Profile)
+    assert "N_PROF" not in out.ds.dims          # Profile toglie la dimensione N_PROF di lunghezza 1
+    assert (out.wmo, out.cycle) == (6902746, 12)
 
 
 # ---------- get_index_box ----------
@@ -119,3 +140,10 @@ def test_get_index_box_without_index(mocks):
     mocks["idx"].load.side_effect = ValueError
     with pytest.raises(AttributeError):   # oggi: errore poco chiaro
         ArgopyLoader().get_index_box([0] * 6)
+
+
+# ---------- list_profiles ----------
+
+def test_list_profiles(mocks):
+    mocks["idx"].to_dataframe.return_value = pd.DataFrame({"wmo": [6902746, 6902747], "cyc": [12, 3]})
+    assert ArgopyLoader().list_profiles([0] * 6) == [(6902746, 12), (6902747, 3)]
