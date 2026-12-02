@@ -78,7 +78,7 @@ class MemoryManager:
                 continue
 
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            profile.to_netcdf(path=file_path, format="NETCDF4")
+            profile.to_netcdf(path=file_path)
             logger.info(f"{file_path} SAVED.")
 
     def save_profile(self, profile: Profile, replace: bool = True):
