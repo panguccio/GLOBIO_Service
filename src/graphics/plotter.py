@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from globio.constants import UNITS as _TARGET_UNITS
-from core.profiles import Profiles
+from core.profiles import Profile
 
 _DIR = Path(__file__).parent / 'plots'
 
@@ -21,7 +21,7 @@ def unit_label(var: str) -> str:
     return re.sub(r"\b([a-zA-Z]+)(-\d+)", r"\1$^{\2}$", unit)
 
 
-def plot_profiles(profiles: dict[str, Profiles], attr: str = "DOXY",
+def plot_profiles(profiles: dict[str, Profile | None], attr: str = "DOXY",
                   title: str | None = None, show: bool = False) -> Path:
     """Overlay one profile per dataset: value on x, pressure on y (inverted).
     Returns the path of the saved figure."""
@@ -29,11 +29,10 @@ def plot_profiles(profiles: dict[str, Profiles], attr: str = "DOXY",
     fig, ax = plt.subplots(figsize=(6, 8))
 
     for name, p in profiles.items():
-        if p.ds is None:
+        if p is None or p.ds is None:
             continue
         pres =  p.pres(attr)
-        ax.plot()
-        ax.plot(p[attr].values, pres.values, label=name)
+        ax.plot(p.values(attr), pres, label=name)
 
     ax.invert_yaxis()
     ax.set(xlabel=f"{attr} ({unit_label(attr)})", ylabel="Pressure (dbar)", title=title)
@@ -43,7 +42,7 @@ def plot_profiles(profiles: dict[str, Profiles], attr: str = "DOXY",
     return _save(fig, title, show)
 
 
-def plot_prediction(result, observed: xr.Dataset | None = None,
+def plot_prediction(result, profile: Profile | None = None,
                     title: str | None = None, show: bool = False) -> Path:
     """Plot the MC mean ±1/2 std of a Prediction, optionally vs. observed data.
     `observed` is the Argo profile (xarray) containing result.target and PRES.
@@ -56,11 +55,10 @@ def plot_prediction(result, observed: xr.Dataset | None = None,
     ax.fill_betweenx(g, m - s, m + s, color="C2", alpha=0.3, lw=0)
     ax.plot(m, g, color="C2", lw=2, label=f"Predicted {result.target} (MC mean)")
 
-    if observed is not None and result.target in observed:
-        pres_name = f"PRES_{result.target}" if f"PRES_{result.target}" in observed else "PRES"
+    if profile is not None and profile.has(result.target):
         # works both with a single profile (1-D) and with N_PROF of size 1 (2-D)
-        values = np.asarray(observed[result.target].values, dtype=float).reshape(-1)
-        pres = np.asarray(observed[pres_name].values, dtype=float).reshape(-1)
+        values = profile.values(result.target)
+        pres = profile.pres(result.target)
         if values.size == pres.size and values.size > 0:
             ax.plot(values, pres, ".", color="C0", ms=4, label="original")
 
