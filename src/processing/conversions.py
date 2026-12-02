@@ -20,7 +20,7 @@ def convert_mmol(data: xr.Dataset) -> xr.Dataset:
 
     converted = []
     for var in ("DOXY", "NITRATE"):
-        if var not in ds or ds[var].attrs["units"] == "mmol/m3":
+        if var not in ds or ds[var].attrs.get("units") == "mmol/m3":
             continue
         old_attrs = dict(ds[var].attrs)
         ds[var] = ds[var] * density / 1000      # µmol/kg * kg/m3 / 1000 = mmol/m3
@@ -29,8 +29,9 @@ def convert_mmol(data: xr.Dataset) -> xr.Dataset:
         converted.append(var)
 
     # history globale
-    entry = f"{', '.join(converted)} converted from umol/kg to mmol/m3"
-    old = ds.attrs.get("Processing_history")
-    ds.attrs["Processing_history"] = f"{old}; {entry}" if old else entry
+    if converted:
+        entry = f"{', '.join(converted)} converted from umol/kg to mmol/m3"
+        old = ds.attrs.get("Processing_history")
+        ds.attrs["Processing_history"] = f"{old}; {entry}" if old else entry
 
     return ds
