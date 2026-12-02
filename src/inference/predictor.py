@@ -3,11 +3,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-import xarray as xr
 from core.profiles import Profile, Profiles
 from globio import (ProfileDataset, load_checkpoint, predict_mc,
                     pressure_levels, resolve_norm_stats, day_rad_from_date)
-
+from processing.preprocess_input import prepare_profile, GlobioInput
 from inference.load_models import WEIGHTS_DIR, download_weights
 
 MODELS = Path(__file__).parent / "models"
@@ -57,19 +56,6 @@ class BatchResult:
         reasons = self.failures["reason"].value_counts().add_prefix("failed: ")
         return pd.concat([counts, reasons])
 
-@dataclass
-class GlobioInput:
-    wmo: int
-    cycle: int
-    year: int
-    day_rad: float
-    lat: float
-    lon: float
-    temp: list
-    psal: list
-    doxy: list
-    max_pres: float
-
 
 def _failure_reason(e: Exception) -> str:
     """Short category of a preprocessing error, to group the failures."""
@@ -104,23 +90,22 @@ class GlobioPredictor:
             self._model, info = load_checkpoint(self.weights_path, self.target, device=self.device)
             self._stats = resolve_norm_stats(info, self.norm_path)
 
-    def predict(self, wmo: int, cycle: int, year: int, day_rad: float, lat: float, lon: float, temp: list | np.ndarray,
-                psal: list | np.ndarray, doxy: list | np.ndarray, max_pres: float | None = None, n_samples=100):
+    def predict(self, input: GlobioInput, n_samples=100):
         self._load()
-        ds = ProfileDataset.from_arrays(year=year, day_rad=day_rad, lat=lat, lon=lon,
-                                        temp=temp, psal=psal, doxy=doxy,
+        ds = ProfileDataset.from_arrays(year=input.year, day_rad=input.day_rad, lat=input.lat, lon=input.lon,
+                                        temp=input.temp, psal=input.psal, doxy=input.doxy,
                                         variable=self.target, norm_stats=self._stats)
         p = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
 
-        extrapolated = max_pres is not None and bool(max_pres < self.grid.max())
+        extrapolated = input.max_pres is not None and bool(input.max_pres < self.grid.max())
 
-        return Prediction(wmo=wmo, cycle=cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0],
-                          deterministic=p["deterministic"][0], max_pres=max_pres, extrapolated=extrapolated)
+        return Prediction(wmo=input.wmo, cycle=input.cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0],
+                          deterministic=p["deterministic"][0], max_pres=input.max_pres, extrapolated=extrapolated)
 
     def predict_profile(self, profile: Profile):
         self._load()
 
-        return self.predict(**self.prepare_profile(profile))
+        return self.predict(prepare_profile(profile, self.grid))
 
     def predict_profiles(self, profiles: Profiles, n_samples: int = 100) -> BatchResult:
         self._load()
@@ -133,7 +118,7 @@ class GlobioPredictor:
             cycle = profile.cycle
 
             try:
-                inputs = self.prepare_profile(profile)
+                inputs = prepare_profile(profile, self.grid)
             except (ValueError, KeyError) as e:
                 failures.append({
                     "wmo": wmo,
@@ -145,72 +130,7 @@ class GlobioPredictor:
                     "message": str(e)})
                 continue
 
-            predictions[(wmo, cycle)] = self.predict(**inputs, n_samples=n_samples)
+            predictions[(wmo, cycle)] = self.predict(inputs, n_samples=n_samples)
 
         failures = pd.DataFrame(failures, columns=["wmo", "cycle", "time", "lat", "lon", "reason", "message"])
         return BatchResult(target=self.target, predictions=predictions, failures=failures)
-
-    def prepare_profile(self, profile: Profile) -> dict:
-        dataset = {}
-        depths = []
-        for variable in VARIABLES:
-            if not profile.has(variable):
-                raise KeyError(variable)
-
-
-            values = profile.values(variable)
-            pres = profile.pres(variable)
-            values = self.discretize(values, pres)
-            values = self.smooth(values)
-
-            max_pres = profile.max_pres(variable)
-            depths.append(max_pres)
-            dataset[variable] = values
-
-        wmo = profile.wmo
-        cycle = profile.cycle
-        timestamp = pd.Timestamp(profile.time)
-        day_rad = day_rad_from_date(timestamp)
-        year = int(timestamp.year)
-        lat = profile.lat
-        lon = profile.lon
-
-        max_pres = min(depths)
-        return {"wmo": wmo, "cycle": cycle, "day_rad": day_rad, "lat": lat, "lon": lon, "max_pres": max_pres,
-                "year": year, "temp": dataset["TEMP"], "psal": dataset["PSAL"], "doxy": dataset["DOXY"]}
-
-    def discretize(self, values, pres):
-        # clean nan
-        mask = ~np.isnan(values) & np.isfinite(pres)
-        values, pres = values[mask], pres[mask]
-        if values.size == 0:
-            raise ValueError("Empty profile after Nan removal.")
-
-        order = np.argsort(pres)
-        pres, values = pres[order], values[order]
-
-        grid = self.grid
-
-        mid = (grid[1:] + grid[:-1]) / 2
-        lower = np.concatenate(([grid[0] - (grid[1] - grid[0]) / 2], mid))
-        upper = np.concatenate((mid, [grid[-1] + (grid[-1] - grid[-2]) / 2]))
-
-        out = np.interp(grid, pres, values)
-
-        for i in range(len(grid)):
-            near = (pres >= lower[i]) & (pres < upper[i])
-            if near.any():
-                out[i] = values[near].mean()
-        return out
-
-    @staticmethod
-    def smooth(values: np.ndarray, window: int = 5) -> np.ndarray:
-        """Centred moving average; the window // 2 values at each end are kept."""
-        if window > len(values):
-            raise ValueError("window must not exceed the profile length")
-        half = window // 2
-        out = values.copy()
-        out[half:len(values) - half] = np.convolve(
-            values.astype(np.float64), np.ones(window) / window, mode="valid"
-        )
-        return out
