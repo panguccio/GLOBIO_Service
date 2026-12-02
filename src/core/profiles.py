@@ -4,9 +4,15 @@ from typing import Iterable
 import pandas as pd
 import numpy as np
 import xarray as xr
+from typing import Iterator, overload
+
 
 class Profile:
     def __init__(self, ds: xr.Dataset):
+        if "N_PROF" in ds.dims:
+            if ds.sizes["N_PROF"] != 1:
+                raise ValueError("Profile must contain a single profile; use Profiles.")
+            ds = ds.isel(N_PROF=0)
         self.ds = ds
 
     def has(self, attribute: str) -> bool:
@@ -18,11 +24,11 @@ class Profile:
 
     @property
     def wmo(self):
-        return self.ds["PLATFORM_NUMBER"].values.item()
+        return int(self.ds["PLATFORM_NUMBER"].values.item())
 
     @property
     def cycle(self):
-        return self.ds["CYCLE_NUMBER"].values.item()
+        return int(self.ds["CYCLE_NUMBER"].values.item())
 
     @property
     def time(self) -> pd.Timestamp:
@@ -42,14 +48,20 @@ class Profile:
         except KeyError:
             raise ValueError(f"Variable {variable} is not available.")
 
-    def pres(self, attribute: str | None = None) -> np.ndarray:
-        if attribute is None:
-            return self.values("PRES")
-        else:
-            return self.values(f"PRES_{attribute}")
+    def pres(self, variable: str | None = None) -> np.ndarray:
+        if variable is not None and f"PRES_{variable}" in self.ds:
+            return np.asarray(self.values(f"PRES_{variable}"))
+        return np.asarray(self.values("PRES"))
 
-    def max_pres(self):
-        return np.nanmax(self.pres())
+    def max_pres(self, variable: str | None = None) -> float:
+        pres = self.pres(variable)
+        if variable is None:
+            return float(np.nanmax(pres))
+        else:
+            values = self.values(variable)
+            mask = ~np.isnan(values) & np.isfinite(pres)
+            pres = pres[mask]
+            return float(np.nanmax(pres))
 
     def to_netcdf(self, path: Path):
         self.ds.to_netcdf(path=path, format="NETCDF4")
@@ -64,7 +76,7 @@ class Profile:
 class Profiles:
     def __init__(self, ds: xr.Dataset):
         if "N_PROF" not in ds.dims:
-            ds = ds.argo.point2profile()
+            raise ValueError("Profiles needs a dataset with an N_PROF dimension.")
         self.ds = ds
 
     @classmethod
@@ -89,18 +101,34 @@ class Profiles:
 
         return cls(ds)
 
-    def pres(self, attribute: str):
-        return self.ds[f"PRES_{attribute}"] if f"PRES_{attribute}" in self.ds else self.ds["PRES"]
+    def keys(self) -> list[tuple[int, int]]:
+        wmo = self.ds["PLATFORM_NUMBER"].values.astype(int)
+        cyc = self.ds["CYCLE_NUMBER"].values.astype(int)
+        return list(zip(wmo.tolist(), cyc.tolist()))
+
+    def get(self, wmo: int, cycle: int) -> Profile | None:
+        try:
+            return self[self.keys().index((wmo, cycle))]
+        except ValueError:
+            return None
 
     def __len__(self):
         return self.ds.sizes["N_PROF"]
 
-    def __getitem__(self, idx):
-        return Profile(self.ds.isel(N_PROF=idx))
+    @overload
+    def __getitem__(self, idx: int) -> Profile: ...
+
+    @overload
+    def __getitem__(self, idx: slice | list[int]) -> Profiles: ...
+
+    def __getitem__(self, idx: int | slice | list[int]) -> Profile | Profiles:
+        if isinstance(idx, int):
+            return Profile(self.ds.isel(N_PROF=idx))
+        return Profiles(self.ds.isel(N_PROF=idx))
 
     def __iter__(self):
         for i in range(len(self)):
             yield self[i]
 
-
-
+    def __repr__(self) -> str:
+        return f"Profiles(n={len(self)}, variables={sorted(map(str, self.ds.data_vars))})"
