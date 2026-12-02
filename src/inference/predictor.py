@@ -157,11 +157,14 @@ class GlobioPredictor:
             if not profile.has(variable):
                 raise KeyError(variable)
 
-            max_pres = profile.max_pres()
-            depths.append(max_pres)
 
-            values = self.discretize(profile, variable)
+            values = profile.values(variable)
+            pres = profile.pres(variable)
+            values = self.discretize(values, pres)
             values = self.smooth(values)
+
+            max_pres = profile.max_pres(variable)
+            depths.append(max_pres)
             dataset[variable] = values
 
         wmo = profile.wmo
@@ -176,10 +179,8 @@ class GlobioPredictor:
         return {"wmo": wmo, "cycle": cycle, "day_rad": day_rad, "lat": lat, "lon": lon, "max_pres": max_pres,
                 "year": year, "temp": dataset["TEMP"], "psal": dataset["PSAL"], "doxy": dataset["DOXY"]}
 
-    def discretize(self, profile: Profile, variable: str):
+    def discretize(self, values, pres):
         # clean nan
-        values = profile.values(variable)
-        pres = profile.pres()
         mask = ~np.isnan(values) & np.isfinite(pres)
         values, pres = values[mask], pres[mask]
         if values.size == 0:
