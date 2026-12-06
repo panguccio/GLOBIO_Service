@@ -17,22 +17,25 @@ FILES = {  # (target, dataset) -> (weights, normalization)
     ("NITRATE", "CORIOLIS"): ("nitrate_global_profile_coriolis.pt", "CORIOLIS_NITRATE.json"),
 }
 
-VARIABLES = ("DOXY", "TEMP", "PSAL")
-
-
 @dataclass
 class Prediction:
-    """Output of ProfilePredictor.predict (all arrays on the same 1-D grid)."""
-    wmo: int
-    cycle: int
+    input_profile: Profile
     target: str
     grid: np.ndarray  # pressure levels [dbar]
+
+@dataclass
+class PredictionSuccess(Prediction):
+    """Output of ProfilePredictor.predict (all arrays on the same 1-D grid)."""
     mean: np.ndarray  # MC-dropout mean
     std: np.ndarray  # MC-dropout std
     deterministic: np.ndarray  # eval-mode pass (dropout off), from globio.predict
     max_pres: float | None = None  # max observed pres
     extrapolated: bool = False  # true if a part of the prediction was filled
 
+@dataclass
+class PredictionFailure(Prediction):
+    reason: str
+    message: str
 
 @dataclass
 class BatchResult:
