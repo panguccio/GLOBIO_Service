@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 import torch
 from core.profiles import Profile, Profiles
-from globio import (ProfileDataset, load_checkpoint, predict_mc,
-                    pressure_levels, resolve_norm_stats, day_rad_from_date)
+from globio import (ProfileDataset, load_checkpoint, predict_mc, predict,
+                    pressure_levels, resolve_norm_stats)
 from processing.preprocess_input import prepare_profile, GlobioInput
 from inference.load_models import WEIGHTS_DIR, download_weights
 
@@ -36,28 +36,6 @@ class PredictionSuccess(Prediction):
 class PredictionFailure(Prediction):
     reason: str
     message: str
-
-@dataclass
-class BatchResult:
-    target: str
-    predictions: dict[tuple[int, int], Prediction]
-    failures: pd.DataFrame
-
-    def summary(self):
-        n_extrapolated = sum(p.extrapolated for p in self.predictions.values())
-        n_failed = len(self.failures)
-        n_predicted = len(self.predictions)
-        n_total = n_failed + n_predicted
-        counts = pd.Series({
-            "total": n_total,
-            "predicted": n_predicted,
-            "extrapolated": n_extrapolated,
-            "failed": n_failed,
-        })
-        if self.failures.empty:
-            return counts
-        reasons = self.failures["reason"].value_counts().add_prefix("failed: ")
-        return pd.concat([counts, reasons])
 
 
 def _failure_reason(e: Exception) -> str:
@@ -116,32 +94,9 @@ class GlobioPredictor:
                                  mean=prediction["mean"], std=prediction["std"],
                                  deterministic=prediction["deterministic"])
 
-        return self.predict(prepare_profile(profile, self.grid))
-
-    def predict_profiles(self, profiles: Profiles, n_samples: int = 100) -> BatchResult:
-        self._load()
-
+    def predict_profiles(self, profiles: Profiles, mc: bool = True, n_samples: int = 100) -> dict:
         predictions: dict[tuple[int, int], Prediction] = {}
-        failures = []
-        for i in range(len(profiles)):
-            profile = profiles[i]
-            wmo = profile.wmo
-            cycle = profile.cycle
+        for profile in profiles:
+            predictions[(profile.wmo, profile.cycle)] = self.predict_profile(profile, mc, n_samples)
 
-            try:
-                inputs = prepare_profile(profile, self.grid)
-            except (ValueError, KeyError) as e:
-                failures.append({
-                    "wmo": wmo,
-                    "cycle": cycle,
-                    "time": profile.time,
-                    "lat": profile.lat,
-                    "lon": profile.lon,
-                    "reason": _failure_reason(e),
-                    "message": str(e)})
-                continue
-
-            predictions[(wmo, cycle)] = self.predict(inputs, n_samples=n_samples)
-
-        failures = pd.DataFrame(failures, columns=["wmo", "cycle", "time", "lat", "lon", "reason", "message"])
-        return BatchResult(target=self.target, predictions=predictions, failures=failures)
+        return predictions
