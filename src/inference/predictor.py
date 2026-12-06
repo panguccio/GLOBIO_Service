@@ -93,20 +93,28 @@ class GlobioPredictor:
             self._model, info = load_checkpoint(self.weights_path, self.target, device=self.device)
             self._stats = resolve_norm_stats(info, self.norm_path)
 
-    def predict(self, input: GlobioInput, n_samples=100):
-        self._load()
-        ds = ProfileDataset.from_arrays(year=input.year, day_rad=input.day_rad, lat=input.lat, lon=input.lon,
-                                        temp=input.temp, psal=input.psal, doxy=input.doxy,
+    def _run_prediction(self, mc: bool, n_samples: int, profile: GlobioInput):
+        ds = ProfileDataset.from_arrays(year=profile.year, day_rad=profile.day_rad, lat=profile.lat,
+                                        lon=profile.lon,
+                                        temp=profile.temp, psal=profile.psal, doxy=profile.doxy,
                                         variable=self.target, norm_stats=self._stats)
-        p = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
+        if mc:
+            prediction = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
+        else:
+            prediction = predict(self._model, ds, device=self.device)
+        return prediction
 
-        extrapolated = input.max_pres is not None and bool(input.max_pres < self.grid.max())
-
-        return Prediction(wmo=input.wmo, cycle=input.cycle, target=self.target, grid=self.grid, mean=p["mean"][0], std=p["std"][0],
-                          deterministic=p["deterministic"][0], max_pres=input.max_pres, extrapolated=extrapolated)
-
-    def predict_profile(self, profile: Profile):
+    def predict_profile(self, profile: Profile, mc: bool = True, n_samples=100) -> Prediction:
         self._load()
+        try:
+            prep_profile = prepare_profile(profile, self.grid)
+            prediction = self._run_prediction(mc, n_samples, prep_profile)
+        except (ValueError, KeyError) as e:
+            return PredictionFailure(input_profile=profile, target=self.target, grid=self.grid,
+                                     message=str(e), reason=_failure_reason(e))
+        return PredictionSuccess(input_profile=profile, target=self.target, grid=self.grid,
+                                 mean=prediction["mean"], std=prediction["std"],
+                                 deterministic=prediction["deterministic"])
 
         return self.predict(prepare_profile(profile, self.grid))
 
