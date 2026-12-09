@@ -23,14 +23,24 @@ class Prediction:
     target: str
     grid: np.ndarray  # pressure levels [dbar]
 
+    @property
+    def wmo(self): return self.input_profile.wmo
+
+    @property
+    def cycle(self): return self.input_profile.cycle
+
 @dataclass
 class PredictionSuccess(Prediction):
     """Output of ProfilePredictor.predict (all arrays on the same 1-D grid)."""
-    mean: np.ndarray  # MC-dropout mean
-    std: np.ndarray  # MC-dropout std
     deterministic: np.ndarray  # eval-mode pass (dropout off), from globio.predict
+    mean: np.ndarray | None = None  # MC-dropout mean
+    std: np.ndarray | None = None  # MC-dropout st
     max_pres: float | None = None  # max observed pres
     extrapolated: bool = False  # true if a part of the prediction was filled
+
+    @property
+    def values(self):
+        return self.deterministic if self.mean is None else self.mean
 
 @dataclass
 class PredictionFailure(Prediction):
