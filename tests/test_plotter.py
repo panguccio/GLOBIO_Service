@@ -6,7 +6,8 @@ import pytest
 import xarray as xr
 from core.profiles import Profile
 import graphics.plotter as plotter
-from inference.predictor import Prediction
+from inference.predictor import PredictionFailure, PredictionSuccess
+from conftest import _make_profiles
 
 
 @pytest.fixture(autouse=True)
@@ -15,11 +16,13 @@ def tmp_plot_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
-def make_prediction(target="CHLA"):
+def make_prediction(target="CHLA", mc=True):
     g = np.arange(0, 200, 1.0)
-    return Prediction(wmo=1902851, cycle=27, target=target, grid=g,
-                      mean=np.exp(-g / 50), std=np.full_like(g, 0.05),
-                      deterministic=np.exp(-g / 50))
+    curve = np.exp(-g / 50)
+    return PredictionSuccess(input_profile=_make_profiles([500])[0], target=target, grid=g,
+                             deterministic=curve,
+                             mean=curve if mc else None,
+                             std=np.full_like(g, 0.05) if mc else None)
 
 
 @pytest.mark.parametrize("var,expected", [
@@ -54,6 +57,16 @@ def test_plot_prediction_saves_without_showing(target, unit, monkeypatch):
     path = plotter.plot_prediction(make_prediction(target))
     assert path.exists() and ":" not in path.name
     assert not shown
+
+
+def test_plot_prediction_without_mc():
+    assert plotter.plot_prediction(make_prediction(mc=False)).exists()
+
+
+def test_plot_prediction_failure_still_saves():
+    failure = PredictionFailure(input_profile=_make_profiles([500])[0], target="CHLA",
+                                grid=np.arange(0, 200, 1.0), reason="other", message="")
+    assert plotter.plot_prediction(failure).exists()
 
 
 def test_plot_prediction_with_observed_2d():
