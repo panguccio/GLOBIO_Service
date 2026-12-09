@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
-from globio import day_rad_from_date
+from globio import day_rad_from_date, ProfileDataset
 
 from core.profiles import Profile
 
@@ -16,9 +15,9 @@ class GlobioInput:
     day_rad: float
     lat: float
     lon: float
-    temp: list
-    psal: list
-    doxy: list
+    temp: list | np.ndarray
+    psal: list | np.ndarray
+    doxy: list | np.ndarray
     max_pres: float
 
 def prepare_profile(profile: Profile, grid: np.ndarray) -> GlobioInput:
@@ -36,7 +35,7 @@ def prepare_profile(profile: Profile, grid: np.ndarray) -> GlobioInput:
     return GlobioInput(wmo=profile.wmo, cycle=profile.cycle,
                         year=int(timestamp.year), day_rad=day_rad_from_date(timestamp),
                         lat=profile.lat, lon=profile.lon, max_pres=min(depths),
-                        temp=dataset.get("TEMP", np.nan), psal=dataset.get("PSAL", np.nan), doxy=dataset.get("DOXY", np.nan))
+                        temp=dataset["TEMP"], psal=dataset["PSAL"], doxy=dataset["DOXY"])
 
 def discretize(values: np.ndarray, pres: np.ndarray, grid: np.ndarray) -> np.ndarray:
     """Porta un profilo sulla griglia: media nel bin di ±½ passo, altrimenti interpolazione lineare."""
