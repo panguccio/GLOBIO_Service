@@ -89,7 +89,7 @@ class GlobioPredictor:
         if mc:
             prediction = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
         else:
-            prediction = predict(self._model, ds, device=self.device)
+            prediction = {"deterministic": predict(self._model, ds, device=self.device)}
         return prediction
 
     def predict_profile(self, profile: Profile, mc: bool = True, n_samples=100) -> Prediction:
@@ -100,9 +100,10 @@ class GlobioPredictor:
         except (ValueError, KeyError) as e:
             return PredictionFailure(input_profile=profile, target=self.target, grid=self.grid,
                                      message=str(e), reason=_failure_reason(e))
+        max_pres = prep_profile.max_pres
         return PredictionSuccess(input_profile=profile, target=self.target, grid=self.grid,
-                                 mean=prediction["mean"], std=prediction["std"],
-                                 deterministic=prediction["deterministic"])
+                                 max_pres=max_pres, extrapolated=bool(max_pres < self.grid.max()),
+                                 **prediction)
 
     def predict_profiles(self, profiles: Profiles, mc: bool = True, n_samples: int = 100) -> dict:
         predictions: dict[tuple[int, int], Prediction] = {}
