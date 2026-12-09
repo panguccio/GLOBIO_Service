@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from core.profiles import Profiles
-from inference.predictor import GlobioPredictor, PredictionFailure, PredictionSuccess
+from inference.predictor import GlobioPredictor, PredictionFailure, PredictionSuccess, predictions_summary
 import inference.predictor as predictor_module
 
 
@@ -110,3 +110,16 @@ def test_predict_profiles_keeps_successes_and_failures(fake_model, make_profiles
     assert isinstance(res[(1000, 1)], PredictionSuccess)
     assert isinstance(res[(1001, 1)], PredictionSuccess)
     assert isinstance(res[(1002, 1)], PredictionFailure)
+
+def test_predictions_summary(fake_model, make_profiles):
+    res = fake_model.predict_profiles(make_profiles([500, 100, 500], drop_doxy_at=2))
+    s = predictions_summary(res)
+    assert s["total"] == 3 and s["predicted"] == 2 and s["failed"] == 1
+    assert s["extrapolated"] == 1                      # quello da 100 dbar
+    assert s["failed: empty after NaN removal"] == 1
+
+
+def test_predictions_summary_without_failures(fake_model, make_profiles):
+    s = predictions_summary(fake_model.predict_profiles(make_profiles([500])))
+    assert s["failed"] == 0
+    assert not any(k.startswith("failed: ") for k in s.index)

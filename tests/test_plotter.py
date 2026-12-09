@@ -63,10 +63,11 @@ def test_plot_prediction_without_mc():
     assert plotter.plot_prediction(make_prediction(mc=False)).exists()
 
 
-def test_plot_prediction_failure_still_saves():
+def test_plot_prediction_failure_returns_none(tmp_plot_dir):
     failure = PredictionFailure(input_profile=_make_profiles([500])[0], target="CHLA",
                                 grid=np.arange(0, 200, 1.0), reason="other", message="")
-    assert plotter.plot_prediction(failure).exists()
+    assert plotter.plot_prediction(failure) is None
+    assert not any(tmp_plot_dir.iterdir())
 
 
 def test_plot_prediction_with_observed_2d():
@@ -80,3 +81,9 @@ def test_plot_prediction_observed_without_target():
     obs = xr.Dataset({"PRES": ("N_LEVELS", [5.0, 50.0])})
     profile = Profile(obs)
     assert plotter.plot_prediction(make_prediction(), profile=profile).exists()
+
+def test_plot_predictions_summary_saves():
+    ok = make_prediction()
+    failure = PredictionFailure(input_profile=_make_profiles([500])[0], target="CHLA",
+                                grid=np.arange(0, 200, 1.0), reason="other", message="")
+    assert plotter.plot_predictions_summary({(1, 1): ok, (2, 1): failure}).exists()
