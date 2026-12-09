@@ -47,6 +47,19 @@ class PredictionFailure(Prediction):
     reason: str
     message: str
 
+def predictions_summary(predictions: dict[tuple[int, int], Prediction]) -> pd.Series | pd.DataFrame:
+    """Conteggio delle predizioni: riuscite, estrapolate, fallite (in totale e per motivo)."""
+    successes = [p for p in predictions.values() if isinstance(p, PredictionSuccess)]
+    failures = [p for p in predictions.values() if isinstance(p, PredictionFailure)]
+    counts = pd.Series({
+        "total": len(predictions),
+        "predicted": len(successes),
+        "extrapolated": sum(p.extrapolated for p in successes),
+        "failed": len(failures),
+    })
+    reasons = pd.Series([p.reason for p in failures], dtype=str).value_counts()
+    return pd.concat([counts, reasons.add_prefix("failed: ")])
+
 
 def _failure_reason(e: Exception) -> str:
     """Short category of a preprocessing error, to group the failures."""
@@ -90,7 +103,7 @@ class GlobioPredictor:
             prediction = predict_mc(self._model, ds, n_samples=n_samples, device=self.device)
         else:
             prediction = {"deterministic": predict(self._model, ds, device=self.device)}
-        return prediction
+        return {k: v[0] for k, v in prediction.items()}
 
     def predict_profile(self, profile: Profile, mc: bool = True, n_samples=100) -> Prediction:
         self._load()
@@ -111,3 +124,4 @@ class GlobioPredictor:
             predictions[(profile.wmo, profile.cycle)] = self.predict_profile(profile, mc, n_samples)
 
         return predictions
+
