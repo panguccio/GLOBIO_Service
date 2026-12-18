@@ -4,3 +4,4 @@
 /test/
 /src/inference/models/weights/*
 /src/inference/models/dataset/
+**/__pycache__/*
