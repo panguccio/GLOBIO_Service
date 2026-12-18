@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from globio.constants import UNITS as _TARGET_UNITS
+from inference.predictor import Prediction, PredictionFailure, PredictionSuccess, predictions_summary
 from core.profiles import Profile
 
 _DIR = Path(__file__).parent / 'plots'
@@ -39,31 +40,42 @@ def plot_profiles(profiles: dict[str, Profile | None], attr: str = "DOXY",
     return _save(fig, title, show)
 
 
-def plot_prediction(result, profile: Profile | None = None,
-                    title: str | None = None, show: bool = False) -> Path:
-    title = title or f"{result.wmo}-{result.cycle} Predicted {result.target} (MC mean)"
+def plot_prediction(prediction: Prediction, profile: Profile | None = None,
+                    title: str | None = None, show: bool = False) -> Path | None:
+    if isinstance(prediction, PredictionFailure):
+        return None
+    title = title or f"{prediction.wmo}-{prediction.cycle} Predicted {prediction.target} (MC mean)"
     fig, ax = plt.subplots(figsize=(4, 6))
 
-    g, m, s = result.grid, result.mean, result.std
-    ax.fill_betweenx(g, m - 2 * s, m + 2 * s, color="C2", alpha=0.15, lw=0)
-    ax.fill_betweenx(g, m - s, m + s, color="C2", alpha=0.3, lw=0)
-    ax.plot(m, g, color="C2", lw=2, label=f"Predicted {result.target} (MC mean)")
+    g = prediction.grid
+    if isinstance(prediction, PredictionSuccess):
+        v, s = prediction.values, prediction.std
+        ax.plot(v, g, color="C2", lw=2, label=f"Predicted {prediction.target}")
+        if s is not None:
+            ax.fill_betweenx(g, v - s, v + s, color="C2", alpha=0.3, lw=0)
 
-    if profile is not None and profile.has(result.target):
+    if profile is not None and profile.has(prediction.target):
         # works both with a single profile (1-D) and with N_PROF of size 1 (2-D)
-        values = profile.values(result.target)
-        pres = profile.pres(result.target)
+        values = profile.values(prediction.target)
+        pres = profile.pres(prediction.target)
         if values.size == pres.size and values.size > 0:
             ax.plot(values, pres, ".", color="C0", ms=4, label="original")
 
     ax.set_ylim(g.max(), 0)
-    ax.set_xlabel(f"{result.target} [{unit_label(result.target)}]")
+    ax.set_xlabel(f"{prediction.target} [{unit_label(prediction.target)}]")
     ax.set_ylabel("pressure [dbar]")
     ax.set_title(title)
     ax.legend()
 
     return _save(fig, title, show)
 
+def plot_predictions_summary(predictions: dict[tuple[int, int], Prediction],
+                             title: str = "Predictions summary", show: bool = False) -> Path:
+    s = predictions_summary(predictions).drop("total")
+    fig, ax = plt.subplots(figsize=(6, 0.4 * len(s) + 1))
+    ax.barh(s.index[::-1], s.values[::-1])
+    ax.set(xlabel="profiles", title=f"{title} (n={len(predictions)})")
+    return _save(fig, title, show)
 
 def _save(fig, title: str, show: bool) -> Path:
     path = unique_path(title)

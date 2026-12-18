@@ -15,6 +15,7 @@ if __name__ == "__main__":
     # load single profiles
     standard_profile = loader.fetch_profile(wmo=6901774, cycle=112)
     expert_profile = loader.fetch_profile(wmo=6901774, cycle=112, mode="expert")
+    standard_profile.ds = convert_mmol(standard_profile.ds)
 
     # load multiple profiles from a region and a time interval
     start_date = datetime(2020, 7, 1).strftime("%Y-%m-%d")
